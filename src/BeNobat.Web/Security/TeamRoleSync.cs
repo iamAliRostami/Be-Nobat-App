@@ -44,6 +44,63 @@ public static class TeamRoleSync
         if (toRemove.Count > 0) Ensure(await users.RemoveFromRolesAsync(user, toRemove));
         if (toAdd.Count > 0) Ensure(await users.AddToRolesAsync(user, toAdd));
         if (toRemove.Count > 0 || toAdd.Count > 0) Ensure(await users.UpdateSecurityStampAsync(user));
+
+        await EnsureStaffResourcesAsync(db, user);
+    }
+
+    private static async Task EnsureStaffResourcesAsync(AppDbContext db, AppUser user)
+    {
+        var staffBranchIds = await db.BranchMemberships
+            .Where(m => m.UserId == user.Id && m.DeletedAt == null)
+            .Select(m => new { m.BranchId, m.Role })
+            .ToListAsync();
+
+        var targetBranchIds = staffBranchIds
+            .Where(m => m.Role
+                .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Any(r => string.Equals(r, AppRoles.Staff, StringComparison.OrdinalIgnoreCase)))
+            .Select(m => m.BranchId)
+            .Distinct()
+            .ToList();
+
+        if (targetBranchIds.Count == 0) return;
+
+        var existingResources = await db.Resources
+            .IgnoreQueryFilters()
+            .Where(r => r.UserId == user.Id && targetBranchIds.Contains(r.BranchId))
+            .ToListAsync();
+
+        var displayName = !string.IsNullOrWhiteSpace(user.DisplayName)
+            ? user.DisplayName.Trim()
+            : (user.Email ?? user.PhoneNumber ?? "پرسنل");
+
+        var changed = false;
+        foreach (var branchId in targetBranchIds)
+        {
+            var existing = existingResources.FirstOrDefault(r => r.BranchId == branchId);
+            if (existing is null)
+            {
+                db.Resources.Add(new Resource
+                {
+                    BranchId = branchId,
+                    UserId = user.Id,
+                    Kind = "staff",
+                    Name = displayName,
+                });
+                changed = true;
+            }
+            else if (existing.DeletedAt is not null)
+            {
+                existing.DeletedAt = null;
+                existing.UpdatedAt = DateTimeOffset.UtcNow;
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            await db.SaveChangesAsync();
+        }
     }
 
     private static void Ensure(IdentityResult result)

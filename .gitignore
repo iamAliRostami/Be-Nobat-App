@@ -39,3 +39,5 @@ TestResults/
 /.gradle-codex/
 /.gradle-user-codex/
 src.zip
+/docs/mockup
+/android/docs/mockups
