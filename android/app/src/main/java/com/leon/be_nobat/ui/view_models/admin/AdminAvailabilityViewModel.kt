@@ -297,6 +297,42 @@ class AdminAvailabilityViewModel(
                 item.endsAt.contains(q)
             }
         }
-        return result
+        return result.sortedWith(
+            compareBy<ManagementAvailability>(
+                { sortDateIso(it, todayIso) },
+                { it.startsAt },
+                { it.endsAt },
+                { it.businessName.orEmpty() },
+            )
+        )
+    }
+
+    private fun sortDateIso(item: ManagementAvailability, todayIso: String): String {
+        val eff = item.effectiveDate
+        if (!eff.isNullOrBlank()) return eff
+        return nextOccurrenceIso(item.dayOfWeek, todayIso)
+    }
+
+    private fun nextOccurrenceIso(dayOfWeek: String, todayIso: String): String {
+        val targetCalDay = when (dayOfWeek.trim().lowercase(java.util.Locale.US)) {
+            "sunday" -> java.util.Calendar.SUNDAY
+            "monday" -> java.util.Calendar.MONDAY
+            "tuesday" -> java.util.Calendar.TUESDAY
+            "wednesday" -> java.util.Calendar.WEDNESDAY
+            "thursday" -> java.util.Calendar.THURSDAY
+            "friday" -> java.util.Calendar.FRIDAY
+            "saturday" -> java.util.Calendar.SATURDAY
+            else -> return todayIso
+        }
+        val parts = todayIso.split("-").mapNotNull { it.toIntOrNull() }
+        if (parts.size != 3) return todayIso
+        val cal = java.util.Calendar.getInstance().apply {
+            set(parts[0], parts[1] - 1, parts[2], 0, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        val currentCalDay = cal.get(java.util.Calendar.DAY_OF_WEEK)
+        val delta = (targetCalDay - currentCalDay + 7) % 7
+        cal.add(java.util.Calendar.DAY_OF_YEAR, delta)
+        return java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(cal.time)
     }
 }

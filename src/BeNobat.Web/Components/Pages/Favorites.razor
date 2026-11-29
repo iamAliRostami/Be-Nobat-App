@@ -27,6 +27,7 @@
                     <BusinessCard @key="business.Id" Id="@business.Id" Name="@business.Name" Category="@business.Category" City="@business.City"
                                   Location="@(business.Branches.FirstOrDefault()?.Address ?? business.City)"
                                   Rating="@Rating(business)" ReviewCount="@business.Reviews.Count"
+                                  HeaderUrl="@(business.HeaderContentType != null || business.HeaderData != null ? $"/media/business/{business.Id}/header" : null)"
                                   ReturnUrl="/favorites" UserId="@UserId" IsFavorite="true"
                                   OnToggled="@(isFavorite => OnToggled(business.Id, isFavorite))" />
                 }

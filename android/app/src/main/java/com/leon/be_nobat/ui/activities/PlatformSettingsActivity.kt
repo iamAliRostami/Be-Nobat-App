@@ -20,7 +20,7 @@ import java.util.Locale
 
 class PlatformSettingsActivity : BaseActivity() {
     override val layoutResourceId: Int = R.layout.activity_platform_settings
-    override val applyBottomInsetsOnRoot: Boolean = false
+    override val applyBottomInsetsOnRoot: Boolean = true
 
     private val platformRepository: PlatformRepository by inject()
 

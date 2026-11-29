@@ -31,7 +31,7 @@ import org.koin.android.ext.android.inject
 
 class PlatformBusinessEditActivity : BaseActivity() {
     override val layoutResourceId: Int = R.layout.activity_platform_business_edit
-    override val applyBottomInsetsOnRoot: Boolean = false
+    override val applyBottomInsetsOnRoot: Boolean = true
 
     private val managementRepository: ManagementRepository by inject()
     private val createBusinessUseCase: PlatformCreateBusinessUseCase by inject()

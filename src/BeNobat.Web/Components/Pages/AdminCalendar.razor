@@ -51,34 +51,61 @@
 
     @if (string.IsNullOrEmpty(StatusFilter) && !AllDates)
     {
-        <div class="calendar-hours-overview">
-            <div class="calendar-slots-grid">
-                @foreach (var slot in GetDaySlots())
-                {
-                    var slotAppts = GetAppointmentsForSlot(slot);
-                    var hasAppt = slotAppts.Count > 0;
-                    var primaryAppt = slotAppts.FirstOrDefault();
-                    <button type="button" class="calendar-slot-btn @(hasAppt ? $"slot-has-booking {StatusCssClass(primaryAppt!.Status)}" : "slot-free")"
-                            @onclick="() => OnSlotClicked(slot, slotAppts)">
-                        <div class="slot-time">@LocalizedDate.LocalizeDigits(slot.ToString("HH:mm"), UiLocale.Language)</div>
-                        @if (hasAppt)
-                        {
-                            <div class="slot-badge-container">
-                                <span class="slot-status-badge @StatusCssClass(primaryAppt!.Status)">
-                                    @(slotAppts.Count > 1 ? $"{LocalizedDate.FormatNumber(slotAppts.Count, UiLocale.Language)} نوبت رزرو" : StatusLabel(primaryAppt!.Status))
-                                </span>
-                            </div>
-                        }
-                        else
-                        {
-                            <div class="slot-badge-container">
-                                <span class="slot-empty-label">خالی</span>
-                            </div>
-                        }
-                    </button>
-                }
+        var daySlots = GetDaySlots().ToList();
+        if (daySlots.Count == 0)
+        {
+            <p class="empty-state">برای این روز بازه کاری فعالی تعریف نشده است.</p>
+        }
+        else
+        {
+            <div class="calendar-hours-overview">
+                <div class="calendar-slots-grid">
+                    @{ var nowUtc = DateTimeOffset.UtcNow; }
+                    @foreach (var slot in daySlots)
+                    {
+                        var slotAppts = GetAppointmentsForSlot(slot.Time);
+                        var hasAppt = slotAppts.Count > 0;
+                        var primaryAppt = slotAppts.FirstOrDefault();
+                        var isUnbookable = !hasAppt && slot.IsActive && !BookingPolicy.IsBookable(BranchClock.FromLocal(SelectedDate, slot.Time, Zone), nowUtc);
+                        var isInactive = !hasAppt && (!slot.IsActive || isUnbookable);
+                        <button type="button"
+                                class="calendar-slot-btn @(hasAppt ? $"slot-has-booking {StatusCssClass(primaryAppt!.Status)}" : isUnbookable ? "slot-unbookable" : isInactive ? "slot-inactive" : "slot-free")"
+                                disabled="@isInactive"
+                                aria-disabled="@(isInactive ? "true" : "false")"
+                                title="@(isUnbookable ? "این زمان قابل رزرو نیست" : !slot.IsActive && !hasAppt ? "این زمان خارج از ساعات کاری است" : null)"
+                                @onclick="() => OnSlotClicked(slot.Time, slotAppts)">
+                            <div class="slot-time">@LocalizedDate.LocalizeDigits(slot.Time.ToString("HH:mm"), UiLocale.Language)</div>
+                            @if (hasAppt)
+                            {
+                                <div class="slot-badge-container">
+                                    <span class="slot-status-badge @StatusCssClass(primaryAppt!.Status)">
+                                        @(slotAppts.Count > 1 ? $"{LocalizedDate.FormatNumber(slotAppts.Count, UiLocale.Language)} نوبت رزرو" : StatusLabel(primaryAppt!.Status))
+                                    </span>
+                                </div>
+                            }
+                            else if (isUnbookable)
+                            {
+                                <div class="slot-badge-container">
+                                    <span class="slot-unbookable-badge">غیرقابل رزرو</span>
+                                </div>
+                            }
+                            else if (!slot.IsActive)
+                            {
+                                <div class="slot-badge-container">
+                                    <span class="slot-inactive-badge">غیرفعال</span>
+                                </div>
+                            }
+                            else
+                            {
+                                <div class="slot-badge-container">
+                                    <span class="slot-empty-label">خالی</span>
+                                </div>
+                            }
+                        </button>
+                    }
+                </div>
             </div>
-        </div>
+        }
     }
     else if (DayAppointments.Count == 0)
     {
@@ -321,14 +348,24 @@
                 </label>
                 <div class="form-row-2">
                     <label>تاریخ نوبت
-                        <CalendarPicker @bind-Value="WalkInDate" Language="@UiLocale.Language" />
+                        <CalendarPicker @bind-Value="WalkInDate" @bind-Value:after="OnWalkInContextChanged" Language="@UiLocale.Language" />
                     </label>
                     <label>ساعت شروع
                         <input type="time" dir="ltr" @bind="WalkInTime" />
                     </label>
                 </div>
+                <small class="form-hint" style="display:block; margin-top:-6px; margin-bottom:8px;">
+                    @if (WalkInActiveIntervals.Count > 0)
+                    {
+                        <span>ساعات کاری فعال: @FormatActiveIntervals(WalkInActiveIntervals)</span>
+                    }
+                    else
+                    {
+                        <span>برای این روز بازه کاری فعالی تعریف نشده است.</span>
+                    }
+                </small>
                 <label>ارائه‌دهنده / کارمند (اختیاری)
-                    <select @bind="WalkIn.ResourceId">
+                    <select @bind="WalkIn.ResourceId" @bind:after="OnWalkInContextChanged">
                         <option value="">بدون کارمند خاص</option>
                         @foreach (var r in AvailableBranchResources)
                         {
@@ -369,38 +406,7 @@
         try { await JS.InvokeVoidAsync("navigator.clipboard.writeText", code); } catch { }
     }
 
-    private IEnumerable<TimeOnly> GetDaySlots()
-    {
-        var startHour = 10;
-        var startMinute = 0;
-        var endHour = 18;
-        var endMinute = 30;
-
-        foreach (var appt in DayAppointments)
-        {
-            var localTime = BranchClock.LocalTime(appt.StartsAt, appt.Branch.TimeZoneId);
-            if (localTime.Hour < startHour || (localTime.Hour == startHour && localTime.Minute < startMinute))
-            {
-                startHour = localTime.Hour;
-                startMinute = (localTime.Minute / 30) * 30;
-            }
-            var endLocal = BranchClock.LocalTime(appt.EndsAt, appt.Branch.TimeZoneId);
-            if (endLocal.Hour > endHour || (endLocal.Hour == endHour && endLocal.Minute > endMinute))
-            {
-                endHour = endLocal.Hour;
-                endMinute = endLocal.Minute >= 30 ? 30 : 0;
-            }
-        }
-
-        var current = new TimeOnly(startHour, startMinute);
-        var end = new TimeOnly(endHour, endMinute);
-        while (current <= end)
-        {
-            yield return current;
-            if (current.Hour == 23 && current.Minute >= 30) break;
-            current = current.AddMinutes(30);
-        }
-    }
+    private IEnumerable<AvailabilityResolver.CalendarGridSlot> GetDaySlots() => DaySlots;
 
     private List<Appointment> GetAppointmentsForSlot(TimeOnly slot)
     {
@@ -434,6 +440,8 @@
     private string? Error;
     private string? Message;
     private List<Appointment> DayAppointments = [];
+    private IReadOnlyList<TimeInterval> DayActiveIntervals = [];
+    private List<AvailabilityResolver.CalendarGridSlot> DaySlots = [];
     private List<Business> Businesses = [];
     private string RangeFilter = "day";
     private string StatusFilter = "";
@@ -459,6 +467,7 @@
     private List<Branch> AccessibleBranches = [];
     private List<Service> AvailableBranchServices = [];
     private List<Resource> AvailableBranchResources = [];
+    private IReadOnlyList<TimeInterval> WalkInActiveIntervals = [];
 
     public sealed class WalkInModel
     {
@@ -475,19 +484,78 @@
         WalkInError = null;
         WalkIn = new WalkInModel();
         WalkInDate = SelectedDate;
-        WalkInTime = slotTime ?? new TimeOnly(10, 0);
+        WalkInActiveIntervals = [];
         if (AccessibleBranches.Count > 0)
         {
-            WalkIn.BranchId = AccessibleBranches[0].Id;
+            var filteredBranch = Guid.TryParse(BranchQuery, out var branchId)
+                ? AccessibleBranches.FirstOrDefault(b => b.Id == branchId)
+                : Guid.TryParse(BusinessFilter, out var bizId)
+                    ? AccessibleBranches.FirstOrDefault(b => b.BusinessId == bizId)
+                    : null;
+            WalkIn.BranchId = (filteredBranch ?? AccessibleBranches[0]).Id;
             await LoadBranchServicesAndResources(WalkIn.BranchId);
+            await LoadWalkInIntervalsAsync();
         }
+        WalkInTime = slotTime ?? WalkInActiveIntervals.FirstOrDefault().Start switch
+        {
+            var s when WalkInActiveIntervals.Count > 0 => s,
+            _ => new TimeOnly(10, 0)
+        };
         ShowWalkInModal = true;
     }
 
     private async Task OnWalkInBranchChanged()
     {
         await LoadBranchServicesAndResources(WalkIn.BranchId);
+        await LoadWalkInIntervalsAsync();
     }
+
+    private async Task OnWalkInContextChanged()
+    {
+        await LoadWalkInIntervalsAsync();
+    }
+
+    private async Task LoadWalkInIntervalsAsync()
+    {
+        if (WalkIn.BranchId == Guid.Empty)
+        {
+            WalkInActiveIntervals = [];
+            return;
+        }
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync(Lifetime.Token);
+            var branch = AccessibleBranches.FirstOrDefault(b => b.Id == WalkIn.BranchId)
+                ?? await db.Branches.AsNoTracking().FirstOrDefaultAsync(b => b.Id == WalkIn.BranchId, Lifetime.Token);
+            if (branch is null)
+            {
+                WalkInActiveIntervals = [];
+                return;
+            }
+            var rules = await db.AvailabilityRules.AsNoTracking()
+                .Where(r => r.DeletedAt == null && r.BusinessId == branch.BusinessId && (r.BranchId == null || r.BranchId == branch.Id))
+                .ToListAsync(Lifetime.Token);
+            var resourceIds = WalkIn.ResourceId is Guid rid
+                ? [rid]
+                : AvailableBranchResources.Count > 0
+                    ? AvailableBranchResources.Select(r => r.Id).ToList()
+                    : new List<Guid> { Guid.Empty };
+            var intervals = resourceIds.SelectMany(id =>
+                AvailabilityResolver.Resolve(rules, WalkInDate, branch.Id, id, branch.OpenHour, branch.CloseHour));
+            WalkInActiveIntervals = AvailabilityResolver.MergeIntervals(intervals);
+        }
+        catch
+        {
+            WalkInActiveIntervals = [];
+        }
+    }
+
+    private string FormatActiveIntervals(IReadOnlyList<TimeInterval> intervals) =>
+        string.Join(" و ", intervals.Select(i =>
+        {
+            var endText = AvailabilityResolver.IsEndOfDay(i.End) ? "24:00" : i.End.ToString("HH:mm");
+            return $"{LocalizedDate.LocalizeDigits(i.Start.ToString("HH:mm"), UiLocale.Language)} تا {LocalizedDate.LocalizeDigits(endText, UiLocale.Language)}";
+        }));
 
     private async Task LoadBranchServicesAndResources(Guid branchId)
     {
@@ -734,6 +802,54 @@
                 .ToListAsync(token);
             if (IsDisposed || version != LoadVersion) return;
             DayAppointments = dayAppointments;
+
+            if (!AllDates && string.IsNullOrEmpty(StatusFilter))
+            {
+                var branchesQuery = AccessibleBranches.AsEnumerable();
+                if (Guid.TryParse(BusinessFilter, out var bizFilterId))
+                    branchesQuery = branchesQuery.Where(b => b.BusinessId == bizFilterId);
+                if (Guid.TryParse(BranchQuery, out var brQueryId))
+                    branchesQuery = branchesQuery.Where(b => b.Id == brQueryId);
+                var scopedBranches = branchesQuery.ToList();
+
+                var scopedBranchIds = scopedBranches.Select(b => b.Id).ToList();
+                var scopedBusinessIds = scopedBranches.Select(b => b.BusinessId).Distinct().ToList();
+
+                var hasResourceFilter = Guid.TryParse(ResourceQuery, out var resQueryId);
+                var rules = scopedBusinessIds.Count == 0
+                    ? []
+                    : await db.AvailabilityRules.AsNoTracking()
+                        .Where(r => r.DeletedAt == null && scopedBusinessIds.Contains(r.BusinessId))
+                        .ToListAsync(token);
+                var resources = scopedBranchIds.Count == 0
+                    ? []
+                    : await db.Resources.AsNoTracking()
+                        .Where(r => r.DeletedAt == null && scopedBranchIds.Contains(r.BranchId) && (!hasResourceFilter || r.Id == resQueryId))
+                        .Select(r => new { r.Id, r.BranchId })
+                        .ToListAsync(token);
+                if (IsDisposed || version != LoadVersion) return;
+
+                var intervals = new List<TimeInterval>();
+                foreach (var branch in scopedBranches)
+                {
+                    var branchRules = rules.Where(r => r.BusinessId == branch.BusinessId && (r.BranchId == null || r.BranchId == branch.Id));
+                    var branchResources = resources.Where(r => r.BranchId == branch.Id).Select(r => r.Id).ToList();
+                    if (hasResourceFilter && branchResources.Count == 0) continue;
+                    var targetResourceIds = branchResources.Count > 0 ? branchResources : [Guid.Empty];
+                    foreach (var rid in targetResourceIds)
+                    {
+                        intervals.AddRange(AvailabilityResolver.Resolve(branchRules, SelectedDate, branch.Id, rid, branch.OpenHour, branch.CloseHour));
+                    }
+                }
+                DayActiveIntervals = AvailabilityResolver.MergeIntervals(intervals);
+                var appointmentStarts = dayAppointments.Select(a => BranchClock.LocalTime(a.StartsAt, a.Branch.TimeZoneId));
+                DaySlots = AvailabilityResolver.GridSlots(DayActiveIntervals, appointmentStarts);
+            }
+            else
+            {
+                DayActiveIntervals = [];
+                DaySlots = [];
+            }
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally

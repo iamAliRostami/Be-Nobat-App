@@ -8,7 +8,9 @@ import androidx.core.view.isVisible
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
+import coil.load
 import com.leon.be_nobat.R
+import com.leon.be_nobat.data.remote.BeNobatApiConfig
 import com.leon.be_nobat.databinding.ItemBusinessBinding
 import com.leon.be_nobat.domain.model.Business
 import com.leon.be_nobat.helpers.PersianUtils
@@ -67,6 +69,24 @@ class BusinessAdapter(
                 // Decorative Cover
                 coverLayout.setBackgroundResource(getCoverBackground(cat))
                 tvCoverIcon.text = getCoverIcon(cat)
+                val resolvedHeader = BeNobatApiConfig.resolveMediaUrl(item.headerUrl)
+                if (!resolvedHeader.isNullOrBlank()) {
+                    ivCoverHeader.isVisible = true
+                    tvCoverIcon.isVisible = false
+                    ivCoverHeader.load(resolvedHeader) {
+                        crossfade(true)
+                        listener(
+                            onError = { _, _ ->
+                                ivCoverHeader.isVisible = false
+                                tvCoverIcon.isVisible = true
+                            }
+                        )
+                    }
+                } else {
+                    ivCoverHeader.isVisible = false
+                    ivCoverHeader.setImageDrawable(null)
+                    tvCoverIcon.isVisible = true
+                }
 
                 // Rating & Reviews
                 if (item.rating != null && item.rating > 0) {

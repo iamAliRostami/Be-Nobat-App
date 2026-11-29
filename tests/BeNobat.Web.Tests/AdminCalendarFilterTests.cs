@@ -294,6 +294,60 @@ public sealed class AdminCalendarFilterTests
         }
     }
 
+    [Fact]
+    public void GridSlots_marks_closed_gaps_as_inactive_between_split_intervals()
+    {
+        var intervals = new[]
+        {
+            new TimeInterval(new TimeOnly(10, 0), new TimeOnly(13, 15)),
+            new TimeInterval(new TimeOnly(16, 0), new TimeOnly(22, 30)),
+        };
+
+        var slots = AvailabilityResolver.GridSlots(intervals, []);
+
+        Assert.Equal(new TimeOnly(10, 0), slots[0].Time);
+        Assert.Equal(new TimeOnly(22, 0), slots[^1].Time);
+        Assert.Equal(25, slots.Count);
+        Assert.All(slots.Where(s => s.Time >= new TimeOnly(13, 30) && s.Time <= new TimeOnly(15, 30)),
+            s => Assert.False(s.IsActive));
+        Assert.All(slots.Where(s => s.Time <= new TimeOnly(13, 0) || s.Time >= new TimeOnly(16, 0)),
+            s => Assert.True(s.IsActive));
+    }
+
+    [Fact]
+    public void GridSlots_returns_empty_on_offday_unless_an_appointment_exists()
+    {
+        Assert.Empty(AvailabilityResolver.GridSlots([], []));
+
+        var withWalkIn = AvailabilityResolver.GridSlots([], [new TimeOnly(14, 15)]);
+        Assert.Equal(new[] { new AvailabilityResolver.CalendarGridSlot(new TimeOnly(14, 0), false) }, withWalkIn);
+    }
+
+    [Fact]
+    public void FillInactiveGaps_fills_closed_gap_slots_with_inactive_status()
+    {
+        var date = new DateOnly(2026, 11, 29);
+        var zone = BranchClock.Zone("Asia/Tehran");
+        var t13 = new DateTimeOffset(date.ToDateTime(new TimeOnly(13, 0)), zone.GetUtcOffset(date.ToDateTime(new TimeOnly(13, 0))));
+        var t16 = new DateTimeOffset(date.ToDateTime(new TimeOnly(16, 0)), zone.GetUtcOffset(date.ToDateTime(new TimeOnly(16, 0))));
+        var input = new[]
+        {
+            new AvailabilityResolver.SlotInfo(t13, t13.AddMinutes(15), true, "Available"),
+            new AvailabilityResolver.SlotInfo(t16, t16.AddMinutes(15), true, "Available"),
+        };
+
+        var filled = AvailabilityResolver.FillInactiveGaps(input, TimeSpan.FromMinutes(15), 30);
+
+        Assert.Equal(7, filled.Count);
+        Assert.True(filled[0].IsAvailable);
+        Assert.True(filled[^1].IsAvailable);
+        Assert.All(filled.Skip(1).Take(5), s =>
+        {
+            Assert.False(s.IsAvailable);
+            Assert.Equal("Inactive", s.Status);
+        });
+    }
+
     private static IQueryable<Appointment> Filter(AdminCalendar component, IQueryable<Appointment> query) =>
         (IQueryable<Appointment>)typeof(AdminCalendar).GetMethod("FilterAppointments", PrivateInstance)!
             .Invoke(component, new object[] { query })!;

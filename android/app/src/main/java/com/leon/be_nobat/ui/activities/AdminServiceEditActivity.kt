@@ -42,7 +42,7 @@ import org.koin.android.ext.android.inject
 
 class AdminServiceEditActivity : BaseActivity() {
     override val layoutResourceId: Int = R.layout.activity_admin_service_edit
-    override val applyBottomInsetsOnRoot: Boolean = false
+    override val applyBottomInsetsOnRoot: Boolean = true
 
     private val managementRepository: ManagementRepository by inject()
     private val businessRepository: BusinessRepository by inject()

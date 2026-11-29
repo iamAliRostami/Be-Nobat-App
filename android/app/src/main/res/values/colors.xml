@@ -90,6 +90,17 @@
     <color name="colorSlotBookedBadgeBg">#FCE8E6</color>
     <color name="colorSlotBookedBadgeText">#C5221F</color>
 
+    <color name="colorSlotInactiveBackground">#F1F3F4</color>
+    <color name="colorSlotInactiveStroke">#DADCE0</color>
+    <color name="colorSlotInactiveText">#5F6368</color>
+    <color name="colorSlotInactiveBadgeBg">#E8EAED</color>
+
+    <color name="colorSlotUnbookableBackground">#FFFBEB</color>
+    <color name="colorSlotUnbookableStroke">#FDE68A</color>
+    <color name="colorSlotUnbookableText">#92400E</color>
+    <color name="colorSlotUnbookableBadgeBg">#FEF3C7</color>
+    <color name="colorSlotUnbookableBadgeText">#B45309</color>
+
     <!-- Plan calculation summary card (Light) -->
     <color name="plan_calc_card_bg">#F0FDF4</color>
     <color name="plan_calc_card_stroke">#BBF7D0</color>

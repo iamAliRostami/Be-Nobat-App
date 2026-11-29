@@ -401,9 +401,12 @@ class BookingActivity : BaseActivity() {
         } else {
             rawSlots
         }
-        val slots = filteredRaw.groupBy { it.startsAt }.map { (_, group) ->
-            group.firstOrNull { it.isAvailable } ?: group.first()
+        val baseSlots = filteredRaw.groupBy { it.startsAt }.map { (_, group) ->
+            group.firstOrNull { it.isAvailable }
+                ?: group.firstOrNull { it.status == "Booked" }
+                ?: group.first()
         }.sortedBy { it.startsAt }
+        val slots = fillInactiveSlotGaps(baseSlots)
         slotsAdapter?.submitList(slots)
         findViewById<View>(R.id.progressSlots).isVisible = state.loadingSlots
         findViewById<View>(R.id.tvNoSlots).isVisible = (state.slots != null && slots.isEmpty() && !state.loadingSlots)
@@ -767,7 +770,37 @@ class BookingActivity : BaseActivity() {
                 val colorSurface = MaterialColors.getColor(card, com.google.android.material.R.attr.colorSurface)
                 val colorOnSurface = MaterialColors.getColor(card, com.google.android.material.R.attr.colorOnSurface)
 
-                if (isBooked) {
+                if (slot.status == "Inactive") {
+                    card.isEnabled = false
+                    card.isClickable = false
+                    card.alpha = 0.72f
+                    card.setCardBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveBackground))
+                    card.setStrokeColor(android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveStroke)))
+                    card.strokeWidth = (1 * ctx.resources.displayMetrics.density).toInt()
+                    tvTime.setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveText))
+                    tvBookedBadge?.apply {
+                        isVisible = true
+                        text = "غیرفعال"
+                        setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveText))
+                        backgroundTintList = android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveBadgeBg))
+                    }
+                    card.setOnClickListener(null)
+                } else if (slot.status == "Unavailable") {
+                    card.isEnabled = false
+                    card.isClickable = false
+                    card.alpha = 0.85f
+                    card.setCardBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableBackground))
+                    card.setStrokeColor(android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableStroke)))
+                    card.strokeWidth = (1 * ctx.resources.displayMetrics.density).toInt()
+                    tvTime.setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableText))
+                    tvBookedBadge?.apply {
+                        isVisible = true
+                        text = "غیرقابل رزرو"
+                        setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableBadgeText))
+                        backgroundTintList = android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableBadgeBg))
+                    }
+                    card.setOnClickListener(null)
+                } else if (isBooked) {
                     card.isEnabled = false
                     card.isClickable = false
                     card.alpha = 0.9f
@@ -775,7 +808,12 @@ class BookingActivity : BaseActivity() {
                     card.setStrokeColor(android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotBookedStroke)))
                     card.strokeWidth = (1 * ctx.resources.displayMetrics.density).toInt()
                     tvTime.setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotBookedText))
-                    tvBookedBadge?.isVisible = true
+                    tvBookedBadge?.apply {
+                        isVisible = true
+                        text = "رزرو شده"
+                        setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotBookedBadgeText))
+                        backgroundTintList = android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotBookedBadgeBg))
+                    }
                     card.setOnClickListener(null)
                 } else {
                     card.isEnabled = true
@@ -807,6 +845,41 @@ class BookingActivity : BaseActivity() {
             holder.bind(getItem(position))
         }
     }
+    private fun fillInactiveSlotGaps(slots: List<Slot>): List<Slot> {
+        if (slots.size <= 1) return slots
+        val firstCal = JalaliDateHelper.parseIsoToCalendar(slots.first().startsAt) ?: return slots
+        val lastCal = JalaliDateHelper.parseIsoToCalendar(slots.last().startsAt) ?: return slots
+        val firstMs = firstCal.timeInMillis
+        val lastMs = lastCal.timeInMillis
+        if (lastMs <= firstMs) return slots
+        val stepMs = 30 * 60_000L
+        val byMillis = slots.associateBy {
+            JalaliDateHelper.parseIsoToCalendar(it.startsAt)?.timeInMillis ?: -1L
+        }
+        val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US).apply {
+            timeZone = firstCal.timeZone
+        }
+        val result = mutableListOf<Slot>()
+        var cursor = firstMs
+        while (cursor <= lastMs) {
+            val existing = byMillis[cursor]
+            if (existing != null) {
+                result.add(existing)
+            } else {
+                result.add(
+                    Slot(
+                        startsAt = isoFmt.format(java.util.Date(cursor)),
+                        endsAt = isoFmt.format(java.util.Date(cursor + stepMs)),
+                        isAvailable = false,
+                        status = "Inactive",
+                    )
+                )
+            }
+            cursor += stepMs
+        }
+        return result
+    }
+
     private fun showBookingRulesDialog() {
         val message = buildString {
             append(getString(R.string.booking_rule_1))

@@ -364,7 +364,7 @@ class AdminCalendarActivity : BaseActivity() {
         if (isSlotsOverview) {
             listView.isVisible = false
             slotsGrid.isVisible = true
-            val slots = buildDaySlots(state.items)
+            val slots = buildDaySlots(state.items, state.activeSlots, state.dateFilter)
             slotsAdapter.submitList(slots)
             findViewById<android.widget.TextView>(R.id.emptyStateText).isVisible = false
         } else {
@@ -479,28 +479,57 @@ class AdminCalendarActivity : BaseActivity() {
         }
     }
 
-    private fun buildDaySlots(items: List<ManagementAppointment>): List<CalendarSlotItem> {
-        var startHour = 10
-        var endHour = 18
-        var endMinute = 30
-
-        items.forEach { appt ->
-            val cal = JalaliDateHelper.parseIsoToCalendar(appt.startsAt)
-            if (cal != null) {
+    private fun buildDaySlots(
+        items: List<ManagementAppointment>,
+        activeSlots: List<com.leon.be_nobat.ui.view_models.admin.CalendarGridSlot>?,
+        dateIso: String,
+    ): List<CalendarSlotItem> {
+        val baseSlots: List<Pair<String, Boolean>> = if (activeSlots != null) {
+            val byTime = activeSlots.associate { it.time to it.isActive }.toMutableMap()
+            items.forEach { appt ->
+                val cal = JalaliDateHelper.parseIsoToCalendar(appt.startsAt) ?: return@forEach
                 val h = cal.get(Calendar.HOUR_OF_DAY)
-                if (h < startHour) startHour = h
-                if (h > endHour) {
-                    endHour = h
-                    endMinute = if (cal.get(Calendar.MINUTE) >= 30) 30 else 0
+                val m = (cal.get(Calendar.MINUTE) / 30) * 30
+                val key = "%02d:%02d".format(Locale.US, h, m)
+                if (!byTime.containsKey(key)) byTime[key] = false
+            }
+            byTime.entries.sortedBy { it.key }.map { it.key to it.value }
+        } else {
+            var startHour = 10
+            var endHour = 18
+            var endMinute = 30
+
+            items.forEach { appt ->
+                val cal = JalaliDateHelper.parseIsoToCalendar(appt.startsAt)
+                if (cal != null) {
+                    val h = cal.get(Calendar.HOUR_OF_DAY)
+                    if (h < startHour) startHour = h
+                    if (h > endHour) {
+                        endHour = h
+                        endMinute = if (cal.get(Calendar.MINUTE) >= 30) 30 else 0
+                    }
                 }
             }
+
+            val fallback = mutableListOf<Pair<String, Boolean>>()
+            var h = startHour
+            var m = 0
+            while (h < endHour || (h == endHour && m <= endMinute)) {
+                fallback.add("%02d:%02d".format(Locale.US, h, m) to true)
+                m += 30
+                if (m >= 60) {
+                    h++
+                    m = 0
+                }
+            }
+            fallback
         }
 
-        val result = mutableListOf<CalendarSlotItem>()
-        var h = startHour
-        var m = 0
-        while (h < endHour || (h == endHour && m <= endMinute)) {
-            val timeStr = "%02d:%02d".format(Locale.US, h, m)
+        val minBookableMillis = System.currentTimeMillis() + 30 * 60_000L
+        return baseSlots.map { (timeStr, isActive) ->
+            val parts = timeStr.split(":")
+            val h = parts[0].toInt()
+            val m = parts[1].toInt()
             val matching = items.filter { appt ->
                 val cal = JalaliDateHelper.parseIsoToCalendar(appt.startsAt)
                 if (cal != null) {
@@ -509,14 +538,11 @@ class AdminCalendarActivity : BaseActivity() {
                     apptH == h && apptM >= m && apptM < m + 30
                 } else false
             }
-            result.add(CalendarSlotItem(timeStr, matching))
-            m += 30
-            if (m >= 60) {
-                h++
-                m = 0
-            }
+            val slotIso = JalaliDateHelper.parseTimeToIso(dateIso, timeStr)
+            val slotMillis = JalaliDateHelper.parseIsoToCalendar(slotIso)?.timeInMillis ?: Long.MAX_VALUE
+            val isUnbookable = matching.isEmpty() && isActive && slotMillis <= minBookableMillis
+            CalendarSlotItem(timeStr, matching, isActive = isActive, isUnbookable = isUnbookable)
         }
-        return result
     }
 
     private fun onSlotClicked(slot: CalendarSlotItem) {
@@ -906,6 +932,8 @@ class AdminCalendarActivity : BaseActivity() {
     data class CalendarSlotItem(
         val time: String,
         val appointments: List<ManagementAppointment> = emptyList(),
+        val isActive: Boolean = true,
+        val isUnbookable: Boolean = false,
     )
 
     private class CalendarSlotsAdapter(
@@ -935,15 +963,46 @@ class AdminCalendarActivity : BaseActivity() {
             private val tvStatusBadge: TextView = itemView.findViewById(R.id.tvStatusBadge)
 
             fun bind(item: CalendarSlotItem, onClick: (CalendarSlotItem) -> Unit) {
-                cardSlot.setOnClickListener { onClick(item) }
+                val ctx = itemView.context
                 tvTime.text = PersianUtils.toPersianDigits(item.time)
                 val appts = item.appointments
-                if (appts.isEmpty()) {
+                if (appts.isEmpty() && item.isUnbookable) {
+                    cardSlot.isEnabled = false
+                    cardSlot.isClickable = false
+                    cardSlot.setOnClickListener(null)
+                    cardSlot.alpha = 0.85f
+                    tvStatusBadge.isVisible = true
+                    tvStatusBadge.text = "غیرقابل رزرو"
+                    tvStatusBadge.setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableBadgeText))
+                    tvStatusBadge.backgroundTintList = android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableBadgeBg))
+                    cardSlot.setStrokeColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableStroke))
+                    cardSlot.setCardBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableBackground))
+                } else if (appts.isEmpty() && !item.isActive) {
+                    cardSlot.isEnabled = false
+                    cardSlot.isClickable = false
+                    cardSlot.setOnClickListener(null)
+                    cardSlot.alpha = 0.72f
+                    tvStatusBadge.isVisible = true
+                    tvStatusBadge.text = "غیرفعال"
+                    tvStatusBadge.setTextColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveText))
+                    tvStatusBadge.backgroundTintList = android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveBadgeBg))
+                    cardSlot.setStrokeColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveStroke))
+                    cardSlot.setCardBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveBackground))
+                } else if (appts.isEmpty()) {
+                    cardSlot.isEnabled = true
+                    cardSlot.isClickable = true
+                    cardSlot.alpha = 1.0f
+                    cardSlot.setOnClickListener { onClick(item) }
                     tvStatusBadge.isVisible = false
-                    cardSlot.setStrokeColor(androidx.core.content.ContextCompat.getColor(itemView.context, R.color.colorOutline))
+                    cardSlot.setStrokeColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorOutline))
                     cardSlot.setCardBackgroundColor(com.google.android.material.color.MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorSurface))
                 } else {
+                    cardSlot.isEnabled = true
+                    cardSlot.isClickable = true
+                    cardSlot.alpha = 1.0f
+                    cardSlot.setOnClickListener { onClick(item) }
                     tvStatusBadge.isVisible = true
+                    tvStatusBadge.backgroundTintList = null
                     val primary = appts.first()
                     if (appts.size > 1) {
                         tvStatusBadge.text = "${PersianUtils.toPersianDigits(appts.size)} نوبت"

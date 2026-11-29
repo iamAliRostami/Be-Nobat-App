@@ -106,6 +106,20 @@ else
                                         @BranchClock.FormatTime(slot.StartsAt, SelectedBranch?.TimeZoneId, Language)@(slot.IsFlexible ? " ◔" : "")
                                     </button>
                                 }
+                                else if (slot.Status == "Inactive")
+                                {
+                                    <button type="button" class="slot-booked slot-inactive" disabled aria-disabled="true" title="این زمان خارج از ساعات کاری است">
+                                        <span>@BranchClock.FormatTime(slot.StartsAt, SelectedBranch?.TimeZoneId, Language)</span>
+                                        <span class="slot-inactive-badge">غیرفعال</span>
+                                    </button>
+                                }
+                                else if (slot.Status == "Unavailable")
+                                {
+                                    <button type="button" class="slot-booked slot-unbookable" disabled aria-disabled="true" title="این زمان قابل رزرو نیست">
+                                        <span>@BranchClock.FormatTime(slot.StartsAt, SelectedBranch?.TimeZoneId, Language)</span>
+                                        <span class="slot-unbookable-badge">غیرقابل رزرو</span>
+                                    </button>
+                                }
                                 else
                                 {
                                     <button type="button" class="slot-booked" disabled aria-disabled="true" title="این زمان رزرو شده است">
@@ -624,12 +638,31 @@ else
                 {
                     var isAvail = Slots.Contains(start);
                     var flex = IsFlexibleSlot(start);
-                    allCandidateSlots.Add(new DisplaySlot(start, isAvail, isAvail ? "Available" : "Booked", flex));
+                    var status = isAvail
+                        ? "Available"
+                        : availability.AllSlotsByResource.Values.SelectMany(x => x).Any(x => x.StartsAt == start && x.Status == "Booked")
+                            ? "Booked"
+                            : "Unavailable";
+                    allCandidateSlots.Add(new DisplaySlot(start, isAvail, status, flex));
                 }
             }
             if (allCandidateSlots.Count == 0 && Slots.Count > 0)
             {
                 allCandidateSlots = Slots.Select(s => new DisplaySlot(s, true, "Available", IsFlexibleSlot(s))).ToList();
+            }
+            if (allCandidateSlots.Count > 1)
+            {
+                var byStart = allCandidateSlots.ToDictionary(s => s.StartsAt);
+                var first = allCandidateSlots[0].StartsAt;
+                var last = allCandidateSlots[^1].StartsAt;
+                var withGaps = new List<DisplaySlot>();
+                for (var cursor = first; cursor <= last; cursor = cursor.AddMinutes(BookingPolicy.SlotStepMinutes))
+                {
+                    withGaps.Add(byStart.TryGetValue(cursor, out var existing)
+                        ? existing
+                        : new DisplaySlot(cursor, false, "Inactive", false));
+                }
+                allCandidateSlots = withGaps;
             }
             DisplaySlots = allCandidateSlots;
 

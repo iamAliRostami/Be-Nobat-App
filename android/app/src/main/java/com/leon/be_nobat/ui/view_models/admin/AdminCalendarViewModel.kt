@@ -16,9 +16,15 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
 
+data class CalendarGridSlot(
+    val time: String,
+    val isActive: Boolean,
+)
+
 data class AdminCalendarUiState(
     val loading: Boolean = false,
     val items: List<ManagementAppointment> = emptyList(),
+    val activeSlots: List<CalendarGridSlot>? = null,
     val total: Int = 0,
     val statusFilter: String? = null,
     val dateFilter: String = JalaliDateHelper.getTodayIso(),
@@ -73,7 +79,18 @@ class AdminCalendarViewModel(
                 customerId = s.customerId,
                 pageSize = 200,
             ).onSuccess { page: ApiPage<ManagementAppointment> ->
-                _state.value = _state.value.copy(loading = false, items = page.items, total = page.total, error = null)
+                val computedSlots = if (!s.allDates && s.statusFilter == null && queryDate != null) {
+                    computeActiveSlots(queryDate)
+                } else {
+                    null
+                }
+                _state.value = _state.value.copy(
+                    loading = false,
+                    items = page.items,
+                    activeSlots = computedSlots,
+                    total = page.total,
+                    error = null,
+                )
             }.onFailure { e ->
                 if (e is kotlinx.coroutines.CancellationException || e.message?.contains("cancel", ignoreCase = true) == true) {
                     return@launch
@@ -154,17 +171,9 @@ class AdminCalendarViewModel(
     }
 
     suspend fun loadRescheduleSlots(appt: ManagementAppointment, dateIso: String): List<String> {
-        val allSlots = mutableListOf<String>()
-        var h = 10
-        var m = 0
-        while (h < 18 || (h == 18 && m <= 30)) {
-            allSlots.add("%02d:%02d".format(Locale.US, h, m))
-            m += 30
-            if (m >= 60) {
-                h++
-                m = 0
-            }
-        }
+        val allSlots = computeActiveSlots(dateIso, branchIdFilter = appt.branchId, resourceIdFilter = appt.resourceId)
+            ?.filter { it.isActive }?.map { it.time }
+            ?: defaultHalfHourSlots()
         val sameDayAppts = _state.value.items.filter { other ->
             other.id != appt.id && other.status != "Cancelled" &&
             (appt.resourceId == null || other.resourceId == appt.resourceId) &&
@@ -216,5 +225,163 @@ class AdminCalendarViewModel(
         }.onFailure { e ->
             onResult(false, e.message)
         }
+    }
+
+    private suspend fun computeActiveSlots(
+        dateIso: String,
+        branchIdFilter: String? = null,
+        resourceIdFilter: String? = null,
+    ): List<CalendarGridSlot>? {
+        val repo = managementRepo ?: return null
+        val branches = repo.listBranches(pageSize = 100).getOrNull()?.items.orEmpty()
+            .filter { branchIdFilter == null || it.id == branchIdFilter }
+        if (branches.isEmpty()) return null
+
+        val availabilities = repo.listAvailability(pageSize = 500).getOrNull()?.items.orEmpty()
+        val resources = repo.listResources(pageSize = 200).getOrNull()?.items.orEmpty()
+        val (dayOfWeekIndex, dayOfWeekName) = dayOfWeekForIso(dateIso) ?: return null
+
+        val activeRanges = mutableListOf<Pair<Int, Int>>()
+        for (branch in branches) {
+            val branchResources = resources
+                .filter { it.branchId == branch.id && it.active && (resourceIdFilter == null || it.id == resourceIdFilter) }
+                .map { it.id }
+            val targetResourceIds = if (resourceIdFilter != null) {
+                branchResources.ifEmpty { listOf(resourceIdFilter) }
+            } else {
+                branchResources.ifEmpty { listOf("") }
+            }
+
+            for (resId in targetResourceIds) {
+                val scoped = availabilities.filter { r ->
+                    r.businessId == branch.businessId &&
+                        (r.branchId == null || r.branchId == branch.id) &&
+                        (r.resourceId == null || (resId.isNotEmpty() && r.resourceId == resId))
+                }
+                val applicable = scoped.filter { r ->
+                    if (!r.effectiveDate.isNullOrBlank()) r.effectiveDate == dateIso
+                    else r.dayOfWeek.equals(dayOfWeekName, ignoreCase = true)
+                }
+
+                var open = mutableListOf<Pair<Int, Int>>()
+                var hasSchedule = false
+                for (level in 0..2) {
+                    fun levelOf(r: com.leon.be_nobat.domain.model.ManagementAvailability) =
+                        if (resId.isNotEmpty() && r.resourceId == resId) 0 else if (r.branchId != null) 1 else 2
+
+                    val atLevel = applicable.filter { it.isAvailable && levelOf(it) == level }
+                    val dated = atLevel.filter { !it.effectiveDate.isNullOrBlank() }
+                    val recurring = scoped.any { it.isAvailable && it.effectiveDate.isNullOrBlank() && levelOf(it) == level }
+                    if (atLevel.isEmpty() && !recurring) continue
+                    hasSchedule = true
+                    val chosen = if (dated.isNotEmpty()) dated else atLevel.filter { it.effectiveDate.isNullOrBlank() }
+                    chosen.forEach { r ->
+                        val s = parseTimeMinutes(r.startsAt)
+                        val e = parseTimeMinutes(r.endsAt, isEnd = true)
+                        if (s < e) open.add(s to e)
+                    }
+                    break
+                }
+
+                if (!hasSchedule) {
+                    val weekly = branch.weeklyHours?.filter { it.dayOfWeek == dayOfWeekIndex }.orEmpty()
+                    if (branch.weeklyHours != null) {
+                        weekly.forEach { w ->
+                            val s = parseTimeMinutes(w.startsAt)
+                            val e = parseTimeMinutes(w.endsAt, isEnd = true)
+                            if (s < e) open.add(s to e)
+                        }
+                    } else {
+                        val s = branch.openHour.coerceIn(0, 23) * 60
+                        val e = if (branch.closeHour >= 24) 1440 else branch.closeHour.coerceIn(1, 23) * 60
+                        if (s < e) open.add(s to e)
+                    }
+                }
+
+                val blocks = applicable.filter { !it.isAvailable }.mapNotNull { r ->
+                    val s = parseTimeMinutes(r.startsAt)
+                    val e = parseTimeMinutes(r.endsAt, isEnd = true)
+                    if (s < e) s to e else null
+                }
+                open = subtractIntervals(mergeIntervals(open), blocks)
+                activeRanges.addAll(open)
+            }
+        }
+
+        val merged = mergeIntervals(activeRanges)
+        if (merged.isEmpty()) return emptyList()
+        val minStart = (merged.first().first / 30) * 30
+        val maxEnd = merged.last().second
+        val slots = mutableListOf<CalendarGridSlot>()
+        for (startMin in minStart until 1440 step 30) {
+            val endMin = minOf(1440, startMin + 30)
+            if (startMin >= maxEnd) break
+            val inActive = merged.any { (s, e) -> startMin < e && endMin > s }
+            slots.add(CalendarGridSlot("%02d:%02d".format(Locale.US, startMin / 60, startMin % 60), inActive))
+        }
+        return slots
+    }
+
+    private fun defaultHalfHourSlots(): List<String> {
+        val slots = mutableListOf<String>()
+        for (startMin in 600..1110 step 30) {
+            slots.add("%02d:%02d".format(Locale.US, startMin / 60, startMin % 60))
+        }
+        return slots
+    }
+
+    private fun dayOfWeekForIso(dateIso: String): Pair<Int, String>? {
+        val parts = dateIso.split("-").mapNotNull { it.toIntOrNull() }
+        if (parts.size != 3) return null
+        val cal = Calendar.getInstance().apply {
+            set(parts[0], parts[1] - 1, parts[2], 0, 0, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        return when (cal.get(Calendar.DAY_OF_WEEK)) {
+            Calendar.SUNDAY -> 0 to "Sunday"
+            Calendar.MONDAY -> 1 to "Monday"
+            Calendar.TUESDAY -> 2 to "Tuesday"
+            Calendar.WEDNESDAY -> 3 to "Wednesday"
+            Calendar.THURSDAY -> 4 to "Thursday"
+            Calendar.FRIDAY -> 5 to "Friday"
+            Calendar.SATURDAY -> 6 to "Saturday"
+            else -> null
+        }
+    }
+
+    private fun parseTimeMinutes(value: String, isEnd: Boolean = false): Int {
+        val parts = value.trim().split(":").mapNotNull { it.toIntOrNull() }
+        val h = parts.getOrElse(0) { 0 }.coerceIn(0, 24)
+        val m = parts.getOrElse(1) { 0 }.coerceIn(0, 59)
+        val s = parts.getOrElse(2) { 0 }.coerceIn(0, 59)
+        if (isEnd && (h >= 24 || (h == 23 && m == 59 && s >= 59))) return 1440
+        return h * 60 + m + if (isEnd && s > 0) 1 else 0
+    }
+
+    private fun mergeIntervals(intervals: List<Pair<Int, Int>>): List<Pair<Int, Int>> {
+        val sorted = intervals.filter { it.first < it.second }.sortedBy { it.first }
+        val result = mutableListOf<Pair<Int, Int>>()
+        for (item in sorted) {
+            if (result.isEmpty() || result.last().second < item.first) result.add(item)
+            else if (item.second > result.last().second) result[result.lastIndex] = result.last().first to item.second
+        }
+        return result
+    }
+
+    private fun subtractIntervals(source: List<Pair<Int, Int>>, blocks: List<Pair<Int, Int>>): MutableList<Pair<Int, Int>> {
+        var current = source.toMutableList()
+        for ((bs, be) in blocks) {
+            val next = mutableListOf<Pair<Int, Int>>()
+            for ((s, e) in current) {
+                if (e <= bs || be <= s) {
+                    next.add(s to e)
+                } else {
+                    if (s < bs) next.add(s to bs)
+                    if (be < e) next.add(be to e)
+                }
+            }
+            current = next
+        }
+        return current
     }
 }

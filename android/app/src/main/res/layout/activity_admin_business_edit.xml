@@ -59,20 +59,10 @@
                 android:textSize="20sp" />
 
             <com.google.android.material.button.MaterialButton
-                android:id="@+id/btnPublicView"
-                style="@style/Widget.BeNobat.Button.Icon.Header.Tonal"
-                android:layout_width="40dp"
-                android:layout_height="40dp"
-                android:contentDescription="@string/public_view"
-                android:tooltipText="@string/public_view"
-                app:icon="@drawable/ic_home" />
-
-            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnThemeToggle"
                 style="@style/Widget.BeNobat.Button.Icon.Header"
                 android:layout_width="40dp"
                 android:layout_height="40dp"
-                android:layout_marginStart="8dp"
                 android:contentDescription="@string/switch_theme"
                 app:icon="@drawable/ic_switch_theme" />
 
@@ -84,6 +74,16 @@
                 android:layout_marginStart="8dp"
                 android:contentDescription="@string/language"
                 app:icon="@drawable/ic_language" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnPublicView"
+                style="@style/Widget.BeNobat.Button.Icon.Header.Tonal"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="8dp"
+                android:contentDescription="@string/public_view"
+                android:tooltipText="@string/public_view"
+                app:icon="@drawable/ic_home" />
         </LinearLayout>
 
         <!-- Main Scrollable Content -->
@@ -1064,7 +1064,7 @@
                 android:paddingEnd="8dp"
                 android:maxLines="1"
                 android:ellipsize="end"
-                android:text="صفحه عمومی"
+                android:text="صفحه کسب‌وکار"
                 android:textSize="12.5sp"
                 app:cornerRadius="12dp"
                 app:icon="@drawable/ic_home"

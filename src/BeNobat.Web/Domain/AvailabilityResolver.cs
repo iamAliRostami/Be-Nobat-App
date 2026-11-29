@@ -76,6 +76,83 @@ public static class AvailabilityResolver
     private static int LevelOf(AvailabilityRule rule, Guid resourceId) =>
         rule.ResourceId == resourceId ? 0 : rule.BranchId is not null ? 1 : 2;
 
+    public readonly record struct CalendarGridSlot(TimeOnly Time, bool IsActive);
+
+    public static IReadOnlyList<TimeInterval> MergeIntervals(IEnumerable<TimeInterval> intervals) => Merge(intervals);
+
+    /// <summary>
+    /// اسلات‌های ۳۰ دقیقه‌ای تقویم مدیریت را بر اساس بازه‌های فعال روز (از اولین تا آخرین بازه، با علامت‌گذاری بازه‌های بسته به صورت غیرفعال)
+    /// و نوبت‌های ثبت‌شده (حتی اگر خارج از بازه باشند) می‌سازد.
+    /// </summary>
+    public static List<CalendarGridSlot> GridSlots(
+        IEnumerable<TimeInterval> activeIntervals,
+        IEnumerable<TimeOnly> appointmentLocalStarts,
+        int stepMinutes = 30)
+    {
+        var step = Math.Clamp(stepMinutes, 5, 60);
+        var ranges = Merge(activeIntervals)
+            .Select(i => (
+                Start: i.Start.Hour * 60 + i.Start.Minute,
+                End: IsEndOfDay(i.End) ? 1440 : i.End.Hour * 60 + i.End.Minute + (i.End.Second > 0 ? 1 : 0)))
+            .Where(r => r.Start < r.End)
+            .ToList();
+
+        var appointmentBuckets = appointmentLocalStarts
+            .Select(t => ((t.Hour * 60 + t.Minute) / step) * step)
+            .ToHashSet();
+
+        if (ranges.Count == 0 && appointmentBuckets.Count == 0)
+            return [];
+
+        var slots = new List<CalendarGridSlot>();
+        if (ranges.Count == 0)
+        {
+            foreach (var bucket in appointmentBuckets.OrderBy(x => x))
+            {
+                slots.Add(new CalendarGridSlot(new TimeOnly(bucket / 60, bucket % 60), false));
+            }
+            return slots;
+        }
+
+        var minActiveStart = (ranges[0].Start / step) * step;
+        var maxActiveEnd = ranges[^1].End;
+        var minSpan = appointmentBuckets.Count > 0 ? Math.Min(minActiveStart, appointmentBuckets.Min()) : minActiveStart;
+        var maxSpan = appointmentBuckets.Count > 0 ? Math.Max(maxActiveEnd, appointmentBuckets.Max() + step) : maxActiveEnd;
+
+        for (var startMin = minSpan; startMin < 1440; startMin += step)
+        {
+            var endMin = Math.Min(1440, startMin + step);
+            var inActive = ranges.Any(r => startMin < r.End && endMin > r.Start);
+            var hasAppt = appointmentBuckets.Contains(startMin);
+            if (!inActive && !hasAppt && startMin >= maxSpan) break;
+            if (inActive || hasAppt || (startMin >= minActiveStart && startMin < maxActiveEnd))
+            {
+                slots.Add(new CalendarGridSlot(new TimeOnly(startMin / 60, startMin % 60), inActive));
+            }
+        }
+        return slots;
+    }
+
+    /// <summary>
+    /// فاصله‌های بسته بین اولین و آخرین زمانِ روز را به صورت اسلات غیرفعال پر می‌کند.
+    /// </summary>
+    public static List<SlotInfo> FillInactiveGaps(IReadOnlyList<SlotInfo> slots, TimeSpan duration, int stepMinutes = 30)
+    {
+        if (slots.Count <= 1) return slots.ToList();
+        var step = Math.Max(5, stepMinutes);
+        var byStart = slots.ToDictionary(s => s.StartsAt);
+        var first = slots[0].StartsAt;
+        var last = slots[^1].StartsAt;
+        var result = new List<SlotInfo>();
+        for (var cursor = first; cursor <= last; cursor = cursor.AddMinutes(step))
+        {
+            result.Add(byStart.TryGetValue(cursor, out var existing)
+                ? existing
+                : new SlotInfo(cursor, cursor + duration, false, "Inactive"));
+        }
+        return result;
+    }
+
     private static List<TimeInterval> Merge(IEnumerable<TimeInterval> intervals)
     {
         var result = new List<TimeInterval>();

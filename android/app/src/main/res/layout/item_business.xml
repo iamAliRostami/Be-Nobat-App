@@ -27,6 +27,14 @@
             android:layout_height="115dp"
             android:background="@drawable/bg_business_cover_teal">
 
+            <ImageView
+                android:id="@+id/ivCoverHeader"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:scaleType="centerCrop"
+                android:visibility="gone"
+                android:contentDescription="@null" />
+
             <!-- Decorative Center Glyph/Icon -->
             <TextView
                 android:id="@+id/tvCoverIcon"

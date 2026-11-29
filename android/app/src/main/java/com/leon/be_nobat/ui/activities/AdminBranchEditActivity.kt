@@ -41,7 +41,7 @@ import org.koin.android.ext.android.inject
 
 class AdminBranchEditActivity : BaseActivity() {
     override val layoutResourceId: Int = R.layout.activity_admin_branch_edit
-    override val applyBottomInsetsOnRoot: Boolean = false
+    override val applyBottomInsetsOnRoot: Boolean = true
 
     private val managementRepository: ManagementRepository by inject()
     private val createBranchUseCase: AdminCreateBranchUseCase by inject()

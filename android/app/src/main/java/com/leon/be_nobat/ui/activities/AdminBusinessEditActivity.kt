@@ -41,7 +41,7 @@ import java.io.ByteArrayOutputStream
 
 class AdminBusinessEditActivity : BaseActivity() {
     override val layoutResourceId: Int = R.layout.activity_admin_business_edit
-    override val applyBottomInsetsOnRoot: Boolean = false
+    override val applyBottomInsetsOnRoot: Boolean = true
 
     private val managementRepository: ManagementRepository by inject()
     private val tokenManager: TokenManager by inject()
@@ -233,7 +233,7 @@ class AdminBusinessEditActivity : BaseActivity() {
         ivLogoPreview.setOnClickListener { currentAvatarViewerSource?.let { ImageViewerActivity.open(this, it, "لوگوی کسب‌وکار") } }
         ivCoverPreview.setOnClickListener { currentCoverViewerSource?.let { ImageViewerActivity.open(this, it, "تصویر کاور کسب‌وکار") } }
 
-        findViewById<View>(R.id.btnPublicView)?.setOnClickListener { openPublicView() }
+
         btnViewPublicPage.setOnClickListener { openPublicView() }
 
         setupSpinners()
