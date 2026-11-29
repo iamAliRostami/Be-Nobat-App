@@ -4,6 +4,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.leon.be_nobat.data.remote.ApiPage
 import com.leon.be_nobat.domain.model.ManagementAppointment
+import com.leon.be_nobat.domain.model.ManagementBranch
+import com.leon.be_nobat.domain.model.ManagementBusiness
+import com.leon.be_nobat.domain.model.ManagementResource
 import com.leon.be_nobat.domain.usecase.AdminListAppointmentsUseCase
 import com.leon.be_nobat.domain.usecase.AdminSetAppointmentStatusUseCase
 import com.leon.be_nobat.helpers.JalaliDateHelper
@@ -25,6 +28,15 @@ data class AdminCalendarUiState(
     val loading: Boolean = false,
     val items: List<ManagementAppointment> = emptyList(),
     val activeSlots: List<CalendarGridSlot>? = null,
+    val businesses: List<ManagementBusiness> = emptyList(),
+    val branches: List<ManagementBranch> = emptyList(),
+    val resources: List<ManagementResource> = emptyList(),
+    val selectedBusinessId: String? = null,
+    val selectedBusinessName: String? = null,
+    val selectedBranchId: String? = null,
+    val selectedBranchName: String? = null,
+    val selectedResourceId: String? = null,
+    val selectedResourceName: String? = null,
     val total: Int = 0,
     val statusFilter: String? = null,
     val dateFilter: String = JalaliDateHelper.getTodayIso(),
@@ -33,7 +45,22 @@ data class AdminCalendarUiState(
     val customerName: String? = null,
     val searchQuery: String = "",
     val error: String? = null,
-)
+) {
+    val hasActiveFilters: Boolean
+        get() = !selectedBusinessId.isNullOrBlank() || !selectedBranchId.isNullOrBlank() || !selectedResourceId.isNullOrBlank()
+
+    val filterBranches: List<ManagementBranch>
+        get() = if (selectedBusinessId.isNullOrBlank()) branches else branches.filter { it.businessId == selectedBusinessId }
+
+    val filterResources: List<ManagementResource>
+        get() {
+            val allowedBranches = filterBranches.map { it.id }.toSet()
+            return resources.filter { r ->
+                (selectedBranchId != null && r.branchId == selectedBranchId) ||
+                    (selectedBranchId == null && r.branchId in allowedBranches)
+            }
+        }
+}
 
 class AdminCalendarViewModel(
     private val listAppointments: AdminListAppointmentsUseCase,
@@ -73,14 +100,36 @@ class AdminCalendarViewModel(
             val s = _state.value
             _state.value = s.copy(loading = true, error = null)
             val queryDate = if (s.allDates) null else s.dateFilter.ifBlank { null }
+
+            val businesses = if (s.businesses.isNotEmpty()) s.businesses
+            else managementRepo?.listBusinesses(pageSize = 100)?.getOrNull()?.items.orEmpty().sortedBy { it.name }
+            val branches = if (s.branches.isNotEmpty()) s.branches
+            else managementRepo?.listBranches(pageSize = 100)?.getOrNull()?.items.orEmpty().sortedBy { it.name }
+            val resources = if (s.resources.isNotEmpty()) s.resources
+            else managementRepo?.listResources(pageSize = 200)?.getOrNull()?.items.orEmpty().sortedBy { it.name }
+
+            val effBiz = businesses.firstOrNull { it.id == s.selectedBusinessId } ?: businesses.firstOrNull()
+            val effBranch = branches.firstOrNull { it.id == s.selectedBranchId && (effBiz == null || it.businessId == effBiz.id) }
+                ?: branches.firstOrNull { effBiz == null || it.businessId == effBiz.id }
+            val effRes = resources.firstOrNull { it.id == s.selectedResourceId && (effBranch == null || it.branchId == effBranch.id) }
+                ?: resources.firstOrNull { effBranch == null || it.branchId == effBranch.id }
+
             listAppointments(
+                businessId = effBiz?.id,
+                branchId = effBranch?.id,
+                resourceId = effRes?.id,
                 date = queryDate,
                 status = s.statusFilter,
                 customerId = s.customerId,
                 pageSize = 200,
             ).onSuccess { page: ApiPage<ManagementAppointment> ->
                 val computedSlots = if (!s.allDates && s.statusFilter == null && queryDate != null) {
-                    computeActiveSlots(queryDate)
+                    computeActiveSlots(
+                        dateIso = queryDate,
+                        businessIdFilter = effBiz?.id,
+                        branchIdFilter = effBranch?.id,
+                        resourceIdFilter = effRes?.id,
+                    )
                 } else {
                     null
                 }
@@ -88,6 +137,15 @@ class AdminCalendarViewModel(
                     loading = false,
                     items = page.items,
                     activeSlots = computedSlots,
+                    businesses = businesses,
+                    branches = branches,
+                    resources = resources,
+                    selectedBusinessId = effBiz?.id,
+                    selectedBusinessName = effBiz?.name,
+                    selectedBranchId = effBranch?.id,
+                    selectedBranchName = effBranch?.name,
+                    selectedResourceId = effRes?.id,
+                    selectedResourceName = effRes?.name,
                     total = page.total,
                     error = null,
                 )
@@ -137,6 +195,57 @@ class AdminCalendarViewModel(
     }
 
     fun setSearchQuery(q: String) { _state.value = _state.value.copy(searchQuery = q) }
+
+    fun setBusinessFilter(id: String?) {
+        val s = _state.value
+        val biz = s.businesses.firstOrNull { it.id == id } ?: return
+        val nextBranch = s.branches.firstOrNull { it.id == s.selectedBranchId && it.businessId == biz.id }
+            ?: s.branches.firstOrNull { it.businessId == biz.id }
+        val nextRes = s.resources.firstOrNull { it.id == s.selectedResourceId && (nextBranch == null || it.branchId == nextBranch.id) }
+            ?: s.resources.firstOrNull { nextBranch == null || it.branchId == nextBranch.id }
+        _state.value = s.copy(
+            selectedBusinessId = biz.id,
+            selectedBusinessName = biz.name,
+            selectedBranchId = nextBranch?.id,
+            selectedBranchName = nextBranch?.name,
+            selectedResourceId = nextRes?.id,
+            selectedResourceName = nextRes?.name,
+        )
+        load()
+    }
+
+    fun setBranchFilter(id: String?) {
+        val s = _state.value
+        val branch = s.branches.firstOrNull { it.id == id } ?: return
+        val nextRes = s.resources.firstOrNull { it.id == s.selectedResourceId && it.branchId == branch.id }
+            ?: s.resources.firstOrNull { it.branchId == branch.id }
+        _state.value = s.copy(
+            selectedBranchId = branch.id,
+            selectedBranchName = branch.name,
+            selectedResourceId = nextRes?.id,
+            selectedResourceName = nextRes?.name,
+        )
+        load()
+    }
+
+    fun setResourceFilter(id: String?) {
+        val s = _state.value
+        val res = s.resources.firstOrNull { it.id == id } ?: return
+        _state.value = s.copy(selectedResourceId = res.id, selectedResourceName = res.name)
+        load()
+    }
+
+    fun clearFilters() {
+        _state.value = _state.value.copy(
+            selectedBusinessId = null,
+            selectedBusinessName = null,
+            selectedBranchId = null,
+            selectedBranchName = null,
+            selectedResourceId = null,
+            selectedResourceName = null,
+        )
+        load()
+    }
 
     fun changeStatus(id: String, newStatus: String) = viewModelScope.launch {
         val previous = _state.value.items.firstOrNull { it.id == id } ?: return@launch
@@ -229,12 +338,13 @@ class AdminCalendarViewModel(
 
     private suspend fun computeActiveSlots(
         dateIso: String,
+        businessIdFilter: String? = null,
         branchIdFilter: String? = null,
         resourceIdFilter: String? = null,
     ): List<CalendarGridSlot>? {
         val repo = managementRepo ?: return null
         val branches = repo.listBranches(pageSize = 100).getOrNull()?.items.orEmpty()
-            .filter { branchIdFilter == null || it.id == branchIdFilter }
+            .filter { (businessIdFilter == null || it.businessId == businessIdFilter) && (branchIdFilter == null || it.id == branchIdFilter) }
         if (branches.isEmpty()) return null
 
         val availabilities = repo.listAvailability(pageSize = 500).getOrNull()?.items.orEmpty()

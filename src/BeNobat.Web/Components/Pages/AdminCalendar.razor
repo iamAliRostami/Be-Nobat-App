@@ -34,7 +34,9 @@
     <div class="calendar-filters filter-toolbar">
         <label>بازه نمایش<select @bind="RangeFilter" @bind:after="UpdateFilters"><option value="day">روز انتخاب‌شده</option><option value="all">همه تاریخ‌ها</option></select></label>
         <label>وضعیت<select @bind="StatusFilter" @bind:after="UpdateFilters"><option value="">همه وضعیت‌ها</option>@foreach (var status in Enum.GetValues<AppointmentStatus>()) { <option value="@status">@StatusLabel(status)</option> }</select></label>
-        <label>کسب‌وکار<select @bind="BusinessFilter" @bind:after="UpdateFilters"><option value="">همه کسب‌وکارها</option>@foreach (var business in Businesses) { <option value="@business.Id" data-i18n-skip>@business.Name</option> }</select></label>
+        <label>کسب‌وکار<select @bind="BusinessFilter" @bind:after="OnBusinessFilterChanged">@if (Businesses.Count == 0) { <option value="">—</option> }@foreach (var business in Businesses) { <option value="@business.Id" data-i18n-skip>@business.Name</option> }</select></label>
+        <label>شعبه<select @bind="BranchFilter" @bind:after="OnBranchFilterChanged">@if (!FilteredBranchOptions.Any()) { <option value="">—</option> }@foreach (var branch in FilteredBranchOptions) { <option value="@branch.Id" data-i18n-skip>@branch.Name</option> }</select></label>
+        <label>ارائه‌دهنده<select @bind="ResourceFilter" @bind:after="UpdateFilters">@if (!FilteredResourceOptions.Any()) { <option value="">—</option> }@foreach (var res in FilteredResourceOptions) { <option value="@res.Id" data-i18n-skip>@res.Name</option> }</select></label>
         <span class="result-count">@LocalizedDate.FormatNumber(DayAppointments.Count, UiLocale.Language) نوبت</span>
     </div>
     @if (HasEntityFilters)
@@ -446,7 +448,14 @@
     private string RangeFilter = "day";
     private string StatusFilter = "";
     private string BusinessFilter = "";
+    private string BranchFilter = "";
+    private string ResourceFilter = "";
     private string SearchFilter = "";
+    private List<Resource> AccessibleResources = [];
+    private IEnumerable<Branch> FilteredBranchOptions => AccessibleBranches
+        .Where(b => !Guid.TryParse(BusinessFilter, out var bizId) || b.BusinessId == bizId);
+    private IEnumerable<Resource> FilteredResourceOptions => AccessibleResources
+        .Where(r => FilteredBranchOptions.Any(b => b.Id == r.BranchId) && (!Guid.TryParse(BranchFilter, out var brId) || r.BranchId == brId));
     private bool CanManageBusiness;
     private bool IsPlatformAdmin;
     private readonly CancellationTokenSource Lifetime = new();
@@ -455,7 +464,7 @@
     private bool IsDisposed;
     private readonly HashSet<Guid> UpdatingAppointments = [];
     private bool AllDates => RangeFilter == "all";
-    private bool HasEntityFilters => Guid.TryParse(CustomerQuery, out _) || Guid.TryParse(ServiceQuery, out _) || Guid.TryParse(BranchQuery, out _) || Guid.TryParse(ResourceQuery, out _);
+    private bool HasEntityFilters => Guid.TryParse(CustomerQuery, out _) || Guid.TryParse(ServiceQuery, out _);
 
     // Walk-In appointment modal state
     private bool ShowWalkInModal = false;
@@ -700,6 +709,10 @@
             var zone = await access.DisplayZoneAsync();
             var branches = await (await access.BranchesAsync()).AsNoTracking().Include(x => x.Business).OrderBy(x => x.Name).ToListAsync(token);
             var businesses = branches.Select(x => x.Business).DistinctBy(x => x.Id).OrderBy(x => x.Name).ToList();
+            var branchIds = branches.Select(x => x.Id).ToList();
+            var resources = branchIds.Count == 0
+                ? []
+                : await db.Resources.AsNoTracking().Where(r => r.DeletedAt == null && branchIds.Contains(r.BranchId)).OrderBy(r => r.Name).ToListAsync(token);
             if (IsDisposed) return;
             Zone = zone;
             SelectedDate = BranchClock.Today(zone);
@@ -707,6 +720,7 @@
             IsPlatformAdmin = principal.IsInRole(AppRoles.PlatformAdmin);
             Businesses = businesses;
             AccessibleBranches = branches;
+            AccessibleResources = resources;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
     }
@@ -717,9 +731,39 @@
         SelectedDate = ParseSelectedDate(DateQuery, BranchClock.Today(Zone));
         RangeFilter = RangeQuery == "all" ? "all" : "day";
         StatusFilter = Enum.TryParse<AppointmentStatus>(StatusQuery, true, out var status) && Enum.IsDefined(status) ? status.ToString() : "";
-        BusinessFilter = Guid.TryParse(BusinessQuery, out var businessId) ? businessId.ToString() : "";
+        BusinessFilter = Guid.TryParse(BusinessQuery, out var businessId) && Businesses.Any(b => b.Id == businessId)
+            ? businessId.ToString()
+            : Businesses.FirstOrDefault()?.Id.ToString() ?? "";
+        BranchFilter = Guid.TryParse(BranchQuery, out var branchId) && FilteredBranchOptions.Any(b => b.Id == branchId)
+            ? branchId.ToString()
+            : FilteredBranchOptions.FirstOrDefault()?.Id.ToString() ?? "";
+        ResourceFilter = Guid.TryParse(ResourceQuery, out var resourceId) && FilteredResourceOptions.Any(r => r.Id == resourceId)
+            ? resourceId.ToString()
+            : FilteredResourceOptions.FirstOrDefault()?.Id.ToString() ?? "";
         SearchFilter = SearchQuery ?? "";
         await LoadAsync();
+    }
+
+    private void OnBusinessFilterChanged()
+    {
+        if (!Guid.TryParse(BranchFilter, out var brId) || !FilteredBranchOptions.Any(b => b.Id == brId))
+        {
+            BranchFilter = FilteredBranchOptions.FirstOrDefault()?.Id.ToString() ?? "";
+        }
+        if (!Guid.TryParse(ResourceFilter, out var resId) || !FilteredResourceOptions.Any(r => r.Id == resId))
+        {
+            ResourceFilter = FilteredResourceOptions.FirstOrDefault()?.Id.ToString() ?? "";
+        }
+        UpdateFilters();
+    }
+
+    private void OnBranchFilterChanged()
+    {
+        if (!Guid.TryParse(ResourceFilter, out var resId) || !FilteredResourceOptions.Any(r => r.Id == resId))
+        {
+            ResourceFilter = FilteredResourceOptions.FirstOrDefault()?.Id.ToString() ?? "";
+        }
+        UpdateFilters();
     }
 
     private static DateOnly ParseSelectedDate(string? value, DateOnly fallback) =>
@@ -742,6 +786,8 @@
         ["range"] = AllDates ? "all" : null,
         ["status"] = string.IsNullOrEmpty(StatusFilter) ? null : StatusFilter,
         ["businessId"] = string.IsNullOrEmpty(BusinessFilter) ? null : BusinessFilter,
+        ["branchId"] = string.IsNullOrEmpty(BranchFilter) ? null : BranchFilter,
+        ["resourceId"] = string.IsNullOrEmpty(ResourceFilter) ? null : ResourceFilter,
         ["q"] = string.IsNullOrWhiteSpace(SearchFilter) ? null : SearchFilter.Trim(),
     }));
 
@@ -808,14 +854,20 @@
                 var branchesQuery = AccessibleBranches.AsEnumerable();
                 if (Guid.TryParse(BusinessFilter, out var bizFilterId))
                     branchesQuery = branchesQuery.Where(b => b.BusinessId == bizFilterId);
-                if (Guid.TryParse(BranchQuery, out var brQueryId))
-                    branchesQuery = branchesQuery.Where(b => b.Id == brQueryId);
+                var effectiveBranchId = Guid.TryParse(BranchFilter, out var brFilterId)
+                    ? brFilterId
+                    : (Guid.TryParse(BranchQuery, out var brQueryId) ? brQueryId : (Guid?)null);
+                if (effectiveBranchId is Guid brId)
+                    branchesQuery = branchesQuery.Where(b => b.Id == brId);
                 var scopedBranches = branchesQuery.ToList();
 
                 var scopedBranchIds = scopedBranches.Select(b => b.Id).ToList();
                 var scopedBusinessIds = scopedBranches.Select(b => b.BusinessId).Distinct().ToList();
 
-                var hasResourceFilter = Guid.TryParse(ResourceQuery, out var resQueryId);
+                var effectiveResourceId = Guid.TryParse(ResourceFilter, out var resFilterId)
+                    ? resFilterId
+                    : (Guid.TryParse(ResourceQuery, out var resQueryId) ? resQueryId : (Guid?)null);
+                var hasResourceFilter = effectiveResourceId is not null;
                 var rules = scopedBusinessIds.Count == 0
                     ? []
                     : await db.AvailabilityRules.AsNoTracking()
@@ -824,7 +876,7 @@
                 var resources = scopedBranchIds.Count == 0
                     ? []
                     : await db.Resources.AsNoTracking()
-                        .Where(r => r.DeletedAt == null && scopedBranchIds.Contains(r.BranchId) && (!hasResourceFilter || r.Id == resQueryId))
+                        .Where(r => r.DeletedAt == null && scopedBranchIds.Contains(r.BranchId) && (!hasResourceFilter || r.Id == effectiveResourceId))
                         .Select(r => new { r.Id, r.BranchId })
                         .ToListAsync(token);
                 if (IsDisposed || version != LoadVersion) return;
@@ -875,8 +927,14 @@
         }
         if (Enum.TryParse<AppointmentStatus>(StatusFilter, out var status) && Enum.IsDefined(status)) query = query.Where(a => a.Status == status);
         if (Guid.TryParse(BusinessFilter, out var businessId)) query = query.Where(a => a.Branch.BusinessId == businessId);
-        if (Guid.TryParse(BranchQuery, out var branchId)) query = query.Where(a => a.BranchId == branchId);
-        if (Guid.TryParse(ResourceQuery, out var resourceId)) query = query.Where(a => a.ResourceId == resourceId);
+        var effectiveBranchId = Guid.TryParse(BranchFilter, out var brFilterId)
+            ? brFilterId
+            : (Guid.TryParse(BranchQuery, out var brQueryId) ? brQueryId : (Guid?)null);
+        if (effectiveBranchId is Guid branchId) query = query.Where(a => a.BranchId == branchId);
+        var effectiveResourceId = Guid.TryParse(ResourceFilter, out var resFilterId)
+            ? resFilterId
+            : (Guid.TryParse(ResourceQuery, out var resQueryId) ? resQueryId : (Guid?)null);
+        if (effectiveResourceId is Guid resourceId) query = query.Where(a => a.ResourceId == resourceId);
         if (Guid.TryParse(CustomerQuery, out var customerId)) query = query.Where(a => a.CustomerId == customerId);
         if (Guid.TryParse(ServiceQuery, out var serviceId)) query = query.Where(a => a.ServiceId == serviceId || a.Services.Any(x => x.ServiceId == serviceId));
         var search = TextSearch.Normalize(SearchFilter);

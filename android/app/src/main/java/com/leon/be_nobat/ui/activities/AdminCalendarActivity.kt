@@ -218,6 +218,20 @@ class AdminCalendarActivity : BaseActivity() {
         fabAdd.isVisible = true
         fabAdd.contentDescription = "ثبت نوبت حضوری / متفرقه"
         fabAdd.setOnClickListener { openWalkInDialog(null) }
+
+        findViewById<View>(R.id.layoutAvailabilityToolbar)?.isVisible = true
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.btnFilterBusiness)?.setOnClickListener {
+            showBusinessFilterPicker()
+        }
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.btnFilterBranch)?.setOnClickListener {
+            showBranchFilterPicker()
+        }
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.btnFilterResource)?.setOnClickListener {
+            showResourceFilterPicker()
+        }
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.btnClearFilters)?.setOnClickListener {
+            viewModel.clearFilters()
+        }
     }
 
     override fun onResume() {
@@ -359,6 +373,7 @@ class AdminCalendarActivity : BaseActivity() {
         swipeRefresh.isRefreshing = state.loading
         findViewById<android.widget.ProgressBar>(R.id.loadingProgress).isVisible = state.loading && state.items.isEmpty()
         renderAdminError(state.error) { viewModel.load() }
+        updateFilterBar(state)
 
         val isSlotsOverview = state.statusFilter.isNullOrBlank() && !state.allDates
         if (isSlotsOverview) {
@@ -411,6 +426,92 @@ class AdminCalendarActivity : BaseActivity() {
             btnToday.isEnabled = !isToday
             btnToday.alpha = if (isToday) 0.5f else 1.0f
         }
+    }
+
+    private fun updateFilterBar(state: AdminCalendarUiState) {
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.btnFilterBusiness)?.apply {
+            if (state.selectedBusinessId != null) {
+                text = "${getString(R.string.filter_business_title)}: ${state.selectedBusinessName ?: ""}"
+                setStrokeColorResource(R.color.colorPrimary)
+            } else {
+                text = getString(R.string.filter_all_businesses)
+                setStrokeColorResource(R.color.colorOutline)
+            }
+        }
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.btnFilterBranch)?.apply {
+            if (state.selectedBranchId != null) {
+                text = "${getString(R.string.filter_branch_title)}: ${state.selectedBranchName ?: ""}"
+                setStrokeColorResource(R.color.colorPrimary)
+            } else {
+                text = getString(R.string.filter_all_branches)
+                setStrokeColorResource(R.color.colorOutline)
+            }
+        }
+        findViewById<com.google.android.material.button.MaterialButton>(R.id.btnFilterResource)?.apply {
+            if (state.selectedResourceId != null) {
+                text = "${getString(R.string.filter_provider_title)}: ${state.selectedResourceName ?: ""}"
+                setStrokeColorResource(R.color.colorPrimary)
+            } else {
+                text = getString(R.string.filter_all_providers)
+                setStrokeColorResource(R.color.colorOutline)
+            }
+        }
+        findViewById<View>(R.id.btnClearFilters)?.isVisible = false
+        findViewById<android.widget.TextView>(R.id.tvAvailabilityFilterSummary)?.text = listOfNotNull(
+            state.selectedBusinessName,
+            state.selectedBranchName,
+            state.selectedResourceName,
+        ).joinToString(" • ").ifBlank { "—" }
+        findViewById<android.widget.TextView>(R.id.tvAvailabilityCount)?.text =
+            "${PersianUtils.toPersianDigits(state.items.size)} نوبت"
+    }
+
+    private fun showBusinessFilterPicker() {
+        val s = viewModel.state.value
+        val options = s.businesses.map { it.id to it.name }
+        if (options.isEmpty()) return
+        val labels = options.map { it.second }.toTypedArray()
+        val checkedIdx = options.indexOfFirst { it.first == s.selectedBusinessId }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.filter_business_title)
+            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+                viewModel.setBusinessFilter(options[which].first)
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showBranchFilterPicker() {
+        val s = viewModel.state.value
+        val options = s.filterBranches.map { it.id to it.name }
+        if (options.isEmpty()) return
+        val labels = options.map { it.second }.toTypedArray()
+        val checkedIdx = options.indexOfFirst { it.first == s.selectedBranchId }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.filter_branch_title)
+            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+                viewModel.setBranchFilter(options[which].first)
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun showResourceFilterPicker() {
+        val s = viewModel.state.value
+        val options = s.filterResources.map { it.id to it.name }
+        if (options.isEmpty()) return
+        val labels = options.map { it.second }.toTypedArray()
+        val checkedIdx = options.indexOfFirst { it.first == s.selectedResourceId }.coerceAtLeast(0)
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.filter_provider_title)
+            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
+                viewModel.setResourceFilter(options[which].first)
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun resolveStatusLabel(status: String): String = when (status) {
