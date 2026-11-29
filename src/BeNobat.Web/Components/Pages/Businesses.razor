@@ -135,6 +135,20 @@
 <article class="admin-panel">
     <div class="toolbar">
         <input aria-label="جست‌وجوی خدمات" placeholder="جست‌وجوی خدمت، کسب‌وکار، شعبه یا ارائه‌دهنده..." @bind="Search" @bind:event="oninput" />
+        <select aria-label="کسب‌وکار" @bind="BusinessFilter" @bind:after="OnBusinessFilterChanged">
+            <option value="">همه کسب‌وکارها</option>
+            @foreach (var business in BusinessOptions)
+            {
+                <option value="@business.Id" data-i18n-skip>@business.Name</option>
+            }
+        </select>
+        <select aria-label="شعبه" @bind="BranchFilter" @bind:after="OnBranchFilterChanged">
+            <option value="">همه شعب</option>
+            @foreach (var branch in FilterBranchOptions)
+            {
+                <option value="@branch.Id" data-i18n-skip>@branch.Name</option>
+            }
+        </select>
         <select aria-label="وضعیت خدمات" @bind="StatusFilter"><option value="all">همه وضعیت‌ها</option><option value="active">فعال</option><option value="disabled">غیرفعال</option></select>
         <span>@Filtered.Count() خدمت</span>
         @if (HasFilters) { <button type="button" class="action-secondary" @onclick="ClearFilters">پاک کردن فیلترها</button> }
@@ -175,6 +189,9 @@
     private List<ServiceCatalogItem> CatalogItems = [];
     private string Search = "";
     private string StatusFilter = "all";
+    private string BusinessFilter = "";
+    private string BranchFilter = "";
+    private IEnumerable<Branch> FilterBranchOptions => Branches.Where(b => FilterBusinessId is null || b.BusinessId == FilterBusinessId);
     private bool IsPlatformAdmin;
     private bool ShowForm;
     private Guid? EditingId;
@@ -223,11 +240,29 @@
     {
         Search = FilterQuery?.Trim() ?? "";
         StatusFilter = FilterStatus is "active" or "disabled" ? FilterStatus : "all";
+        BusinessFilter = FilterBusinessId?.ToString() ?? "";
+        BranchFilter = FilterBranchId?.ToString() ?? "";
+    }
+    private void OnBusinessFilterChanged()
+    {
+        FilterBusinessId = Guid.TryParse(BusinessFilter, out var bizId) ? bizId : null;
+        if (FilterBranchId is Guid brId && FilterBusinessId is Guid selectedBiz &&
+            Branches.Any(b => b.Id == brId && b.BusinessId != selectedBiz))
+        {
+            FilterBranchId = null;
+            BranchFilter = "";
+        }
+    }
+    private void OnBranchFilterChanged()
+    {
+        FilterBranchId = Guid.TryParse(BranchFilter, out var brId) ? brId : null;
     }
     private void ClearFilters()
     {
         Search = "";
         StatusFilter = "all";
+        BusinessFilter = "";
+        BranchFilter = "";
         FilterServiceId = FilterBusinessId = FilterBranchId = FilterResourceId = null;
         Navigation.NavigateTo("/businesses");
     }

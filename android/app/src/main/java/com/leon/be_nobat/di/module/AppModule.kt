@@ -314,7 +314,7 @@ val viewModelModule = module {
     viewModel { AdminReviewsViewModel(get(), get(), get()) }
     viewModel { AdminCustomersViewModel(get(), get(), get()) }
     viewModel { AdminTeamViewModel(get(), get(), get(), get(), get()) }
-    viewModel { AdminServicesViewModel(get(), get(), get(), get()) }
+    viewModel { AdminServicesViewModel(get(), get(), get(), get(), getOrNull()) }
     viewModel { AdminAvailabilityViewModel(get(), get(), get(), get(), get()) }
     viewModel { AdminSystemMessagesViewModel(get()) }
 

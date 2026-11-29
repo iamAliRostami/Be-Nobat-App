@@ -3,6 +3,7 @@ package com.leon.be_nobat.ui.activities
 import android.os.Bundle
 import android.view.View
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -59,6 +60,12 @@ class AdminBranchesActivity : BaseActivity() {
 
         swipeRefresh = findViewById(R.id.swipeRefresh)
         swipeRefresh.setOnRefreshListener { viewModel.load() }
+
+        findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.adminSearchLayout)?.isVisible = true
+        findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.adminSearchInput)?.apply {
+            hint = "جست‌وجوی شعبه، کسب‌وکار یا آدرس..."
+            doAfterTextChanged { text -> viewModel.setSearchQuery(text?.toString().orEmpty()) }
+        }
 
         adapter = BranchesAdapter(
             onToggleActive = { branch -> viewModel.toggleActive(branch.id, !branch.active) },
@@ -128,11 +135,11 @@ class AdminBranchesActivity : BaseActivity() {
 
     private fun render(state: AdminBranchesUiState) {
         swipeRefresh.isRefreshing = state.loading
-        findViewById<android.widget.ProgressBar>(R.id.loadingProgress).isVisible = state.loading && state.items.isEmpty()
-        findViewById<android.widget.TextView>(R.id.emptyStateText).isVisible = !state.loading && state.items.isEmpty()
-        renderAdminError(state.error) { viewModel.load() }
         val isPendingFilter = intent.getStringExtra("status") == "pending"
-        val displayedItems = if (isPendingFilter) state.items.filter { !it.isApproved } else state.items
+        val displayedItems = if (isPendingFilter) state.filteredItems.filter { !it.isApproved } else state.filteredItems
+        findViewById<android.widget.ProgressBar>(R.id.loadingProgress).isVisible = state.loading && state.items.isEmpty()
+        findViewById<android.widget.TextView>(R.id.emptyStateText).isVisible = !state.loading && displayedItems.isEmpty()
+        renderAdminError(state.error) { viewModel.load() }
         adapter.submitList(displayedItems)
 
         state.message?.let { msg ->
