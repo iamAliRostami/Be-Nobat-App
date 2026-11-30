@@ -45,28 +45,13 @@ class PlatformAccessActivity : BaseActivity() {
         requirePlatformAdminPermission()
     }
 
-    private val smsPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
-        viewModel.smsPermissionPending = false
+    private fun processPasswordSms() {
+        if (viewModel.passwordSms.value == null) return
         sendPasswordSms()
     }
 
-    private fun processPasswordSms() {
-        val pending = viewModel.passwordSms.value ?: return
-        if (viewModel.smsPermissionPending) return
-        if (com.leon.be_nobat.BuildConfig.DEMO_MODE ||
-            com.leon.be_nobat.notifications.AppointmentMessages.phone(pending.phoneNumber) == null ||
-            !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY) ||
-            androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.SEND_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            sendPasswordSms()
-        } else {
-            viewModel.smsPermissionPending = true
-            com.leon.be_nobat.helpers.AppToast.show(this, getString(R.string.platform_access_sms_permission_notice))
-            smsPermission.launch(android.Manifest.permission.SEND_SMS)
-        }
-    }
-
     private fun sendPasswordSms() {
-        // Consume before telephony handoff to avoid sending again after Activity recreation.
+        // Consume before SMS app handoff to avoid prompting again after Activity recreation.
         val pending = viewModel.takePasswordSms() ?: return
         val result = com.leon.be_nobat.notifications.DeviceSms.send(this, pending.phoneNumber, pending.body(), getString(R.string.platform_access_sms_action_reset))
         MaterialAlertDialogBuilder(this)

@@ -50,14 +50,10 @@ class AdminCalendarActivity : BaseActivity() {
     private var isSettingUp = true
     private var hasResumedOnce = false
     private var smsDialogShowing = false
-    private val smsPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
-        viewModel.smsPermissionPending = false
-        sendNextSms()
-    }
 
     private fun sendNextSms() {
         val appointment = viewModel.smsQueue.value.firstOrNull() ?: return
-        // Acknowledge before handing off to telephony so recreation cannot send the same SMS twice.
+        // Acknowledge before handing off to the SMS app so recreation cannot prompt twice.
         viewModel.acknowledgeSms(appointment.id)
         showFeedback(com.leon.be_nobat.notifications.AppointmentSms.send(this, appointment))
     }
@@ -69,21 +65,18 @@ class AdminCalendarActivity : BaseActivity() {
     }
 
     private fun processSmsQueue() {
-        if (viewModel.smsQueue.value.isEmpty() || viewModel.smsPermissionPending || smsDialogShowing) return
+        if (viewModel.smsQueue.value.isEmpty() || smsDialogShowing) return
         if (com.leon.be_nobat.BuildConfig.DEMO_MODE ||
-            com.leon.be_nobat.notifications.AppointmentMessages.phone(viewModel.smsQueue.value.first().customerPhoneNumber) == null ||
-            !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_TELEPHONY) ||
-            androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.SEND_SMS) == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            com.leon.be_nobat.notifications.AppointmentMessages.phone(viewModel.smsQueue.value.first().customerPhoneNumber) == null) {
             sendNextSms()
         } else {
             smsDialogShowing = true
             MaterialAlertDialogBuilder(this)
                 .setTitle("پیامک وضعیت نوبت")
-                .setMessage("وضعیت نوبت ذخیره شد. برای اطلاع‌رسانی از سیم‌کارت پیش‌فرض پیامک این گوشی به مشتری، مجوز ارسال پیامک لازم است. هزینهٔ پیامک طبق تعرفهٔ سیم‌کارت محاسبه می‌شود.")
-                .setPositiveButton("ادامه") { _, _ ->
+                .setMessage("وضعیت نوبت ذخیره شد. برای ارسال پیامک اطلاع‌رسانی به مشتری، برنامهٔ پیامک گوشی باز می‌شود.")
+                .setPositiveButton("ارسال پیامک") { _, _ ->
                     smsDialogShowing = false
-                    viewModel.smsPermissionPending = true
-                    smsPermission.launch(android.Manifest.permission.SEND_SMS)
+                    sendNextSms()
                 }
                 .setNegativeButton("بدون پیامک") { _, _ -> skipSms() }
                 .setOnCancelListener { skipSms() }
