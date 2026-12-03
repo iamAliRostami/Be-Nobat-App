@@ -129,18 +129,29 @@
                             <button type="button" class="action-success" @onclick="() => ApproveBranch(branch)">تأیید شعبه</button>
                         }
                     }
-                    <button type="button" class="action-info" @onclick="() => OpenReceiptModal(branch)">تمدید / پلن</button>
-                    <button type="button" class="action-secondary" @onclick="() => EditBranch(branch)">ویرایش</button>
-                    <button type="button" class="action-primary" @onclick="() => AddResource(branch)">+ منبع</button>
-                    <button type="button" class="action-info" @onclick="() => OpenMembers(branch)">اعضا</button>
-                    <button type="button" class="@(branch.DeletedAt is null ? "action-danger" : "action-success")" @onclick="() => ToggleBranch(branch)">@(branch.DeletedAt is null ? "غیرفعال" : "فعال")</button>
+                    @if (IsPrimaryBranch(branch))
+                    {
+                        <a class="action-info" style="text-decoration:none;" href="@($"/admin/business?businessId={branch.BusinessId}&renew=true")">تمدید پلن کسب‌وکار</a>
+                    }
+                    else
+                    {
+                        <button type="button" class="action-info" @onclick="() => OpenReceiptModal(branch)">تمدید / پلن</button>
+                    }
+                    @if (!IsBranchSuspended(branch))
+                    {
+                        <button type="button" class="action-info" @onclick="() => OpenBranchMedia(branch)">تصاویر</button>
+                        <button type="button" class="action-secondary" @onclick="() => EditBranch(branch)">ویرایش</button>
+                        <button type="button" class="action-primary" @onclick="() => AddResource(branch)">+ منبع</button>
+                        <button type="button" class="action-info" @onclick="() => OpenMembers(branch)">اعضا</button>
+                        <button type="button" class="@(branch.DeletedAt is null ? "action-danger" : "action-success")" @onclick="() => ToggleBranch(branch)">@(branch.DeletedAt is null ? "غیرفعال" : "فعال")</button>
+                    }
                 </div>
                 @if (branch.Resources.Count > 0)
                 {
                     <div class="resource-chips">
                         @foreach (var resource in branch.Resources)
                         {
-                            <span><a class="entity-link" href="@ResourceUrl(resource)" data-i18n-skip>@resource.Name</a> <small>@KindLabel(resource.Kind)</small><button type="button" class="action-icon action-remove-plain" title="حذف منبع" aria-label="@($"حذف منبع {resource.Name}")" @onclick="() => DeleteResource(resource)">×</button></span>
+                            <span><a class="entity-link" href="@ResourceUrl(resource)" data-i18n-skip>@resource.Name</a> <small>@KindLabel(resource.Kind)</small><button type="button" class="action-icon" title="تصاویر منبع" aria-label="@($"تصاویر منبع {resource.Name}")" @onclick="() => OpenResourceMedia(resource)">🖼</button><button type="button" class="action-icon action-remove-plain" title="حذف منبع" aria-label="@($"حذف منبع {resource.Name}")" @onclick="() => DeleteResource(resource)">×</button></span>
                         }
                     </div>
                 }
@@ -576,7 +587,36 @@
     </div>
 }
 
+<EntityMediaModal @bind-Show="ShowMediaModal" EntityKind="@MediaEntityKind" EntityId="@MediaEntityId" Title="@MediaTitle" OnChanged="Load" />
+
 @code {
+    private bool ShowMediaModal;
+    private string MediaEntityKind = "branch";
+    private Guid MediaEntityId;
+    private string MediaTitle = "";
+
+    private bool IsBranchSuspended(Branch branch) => !IsPlatformAdmin && (branch.IsPlanExpired || (branch.Business?.IsPlanExpired ?? false));
+
+    private bool IsPrimaryBranch(Branch branch) =>
+        Branches.Where(b => b.BusinessId == branch.BusinessId && b.DeletedAt == null)
+            .OrderBy(b => b.CreatedAt).ThenBy(b => b.Id)
+            .FirstOrDefault()?.Id == branch.Id;
+
+    private void OpenBranchMedia(Branch branch)
+    {
+        MediaEntityKind = "branch";
+        MediaEntityId = branch.Id;
+        MediaTitle = $"شعبه «{branch.Name}»";
+        ShowMediaModal = true;
+    }
+
+    private void OpenResourceMedia(Resource resource)
+    {
+        MediaEntityKind = "resource";
+        MediaEntityId = resource.Id;
+        MediaTitle = $"منبع «{resource.Name}»";
+        ShowMediaModal = true;
+    }
     [SupplyParameterFromQuery(Name = "q")] public string? FilterQuery { get; set; }
     [SupplyParameterFromQuery(Name = "businessId")] public Guid? FilterBusinessId { get; set; }
     [SupplyParameterFromQuery(Name = "branchId")] public Guid? FilterBranchId { get; set; }

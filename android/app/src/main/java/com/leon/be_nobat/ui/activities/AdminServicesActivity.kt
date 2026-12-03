@@ -187,7 +187,7 @@ class AdminServicesActivity : BaseActivity() {
             holder.binding.apply {
                 val sourceLabel = if (item.catalogItemId == null) "اختصاصی" else "کاتالوگ"
                 tvTitle.text = item.name
-                tvSubtitle.text = "${PersianUtils.formatDuration(item.durationMinutes)} • ${PersianUtils.formatPrice(item.price, item.currency)} • $sourceLabel"
+                tvSubtitle.text = "${PersianUtils.formatDuration(item.durationMinutes)} • ${PersianUtils.formatPrice(item.price, item.currency)} • $sourceLabel • ترتیب: ${PersianUtils.toPersianDigits(item.sortOrder)}"
 
                 val bizName = businessNames[item.businessId] ?: "—"
                 val brList = item.branchIds.mapNotNull { branchNames[it] }.joinToString("، ").ifBlank { "—" }

@@ -28,11 +28,10 @@ try {
         }
     }
     $Variant = $Variant.Substring(0, 1).ToUpperInvariant() + $Variant.Substring(1)
-    $testVariant = $Variant -replace 'Release$', 'Debug'
     $assembleTask = ":app:assemble$Variant"
     $buildArguments = @($assembleTask, '--console=plain',
         '--gradle-user-home', $GradleUserHome, '-Pandroid.enableJetifier=false')
-    if ($Test) { $buildArguments += ":app:test${testVariant}UnitTest" }
+    if ($Test) { $buildArguments += ':app:testDirectDebugUnitTest' }
     if (-not $Online) { $buildArguments += '--offline' }
     & .\gradlew.bat @buildArguments
     $buildExitCode = $LASTEXITCODE

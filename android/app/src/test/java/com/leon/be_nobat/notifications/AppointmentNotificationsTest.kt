@@ -48,6 +48,20 @@ class AppointmentNotificationsTest {
             TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
             val body = AppointmentMessages.body(appointment.copy(status = "Confirmed"))
             listOf("تأیید شده", "درمانگاه مهر", "شعبه مرکزی", "مشاوره", "BN123", "10:00").forEach { assertTrue(body, body.contains(it)) }
+            assertFalse(body, body.contains("کد پیگیری"))
+            val adminBody = AppointmentMessages.newAppointmentBody(
+                ManagementAppointment(
+                    status = "Confirmed",
+                    businessName = "درمانگاه مهر",
+                    branchName = "شعبه مرکزی",
+                    serviceName = "مشاوره",
+                    startsAt = appointment.startsAt,
+                    timeZoneId = appointment.timeZoneId,
+                    trackingCode = "BN123",
+                )
+            )
+            assertTrue(adminBody, adminBody.contains("BN123"))
+            assertFalse(adminBody, adminBody.contains("کد پیگیری"))
         } finally { TimeZone.setDefault(original) }
         assertTrue(AppointmentMessages.body(ManagementAppointment(status = "NoShow", serviceName = "ویزیت")).contains("عدم حضور"))
     }

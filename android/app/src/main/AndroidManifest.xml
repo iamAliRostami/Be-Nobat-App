@@ -8,15 +8,22 @@
 
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
-
-
-
-
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
+
+    <queries>
+        <package android:name="com.farsitel.bazaar" />
+        <package android:name="ir.mservices.market" />
+        <intent>
+            <action android:name="com.farsitel.bazaar.service.UpdateCheckService.BIND" />
+        </intent>
+        <intent>
+            <action android:name="ir.mservices.market.MyketDeveloperApiService.BIND" />
+        </intent>
+    </queries>
 
 
 
@@ -148,6 +155,18 @@
                 <data android:scheme="https" android:host="www.benobat.ir" android:pathPrefix="/p/" />
 
                 <data android:scheme="https" android:host="www.benobat.ir" android:pathPrefix="/book/" />
+
+                <data android:scheme="https" android:host="benobat.chbkn.dev" android:pathPrefix="/b/" />
+
+                <data android:scheme="https" android:host="benobat.chbkn.dev" android:pathPrefix="/business/" />
+
+                <data android:scheme="https" android:host="benobat.chbkn.dev" android:pathPrefix="/branch/" />
+
+                <data android:scheme="https" android:host="benobat.chbkn.dev" android:pathPrefix="/provider/" />
+
+                <data android:scheme="https" android:host="benobat.chbkn.dev" android:pathPrefix="/p/" />
+
+                <data android:scheme="https" android:host="benobat.chbkn.dev" android:pathPrefix="/book/" />
 
             </intent-filter>
 
@@ -320,4 +339,3 @@
 
 
 </manifest>
-

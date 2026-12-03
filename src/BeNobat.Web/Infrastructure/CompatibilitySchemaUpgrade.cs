@@ -366,5 +366,8 @@ public static class CompatibilitySchemaUpgrade
             DO $$ BEGIN
                 ALTER TABLE benobat."BranchServices" ADD CONSTRAINT "CK_BranchService_CancellationNotice" CHECK ("CancellationNoticeMinutes" BETWEEN 0 AND 129600);
             EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+            ALTER TABLE benobat."Services" ADD COLUMN IF NOT EXISTS "SortOrder" integer NOT NULL DEFAULT 0;
+            ALTER TABLE benobat."PlatformPricingSettings" ADD COLUMN IF NOT EXISTS "MyketUrl" text NOT NULL DEFAULT 'https://myket.ir/app/com.leon.be_nobat';
             """, cancellationToken);
 }

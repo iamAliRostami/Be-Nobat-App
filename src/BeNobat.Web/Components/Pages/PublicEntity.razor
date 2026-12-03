@@ -627,7 +627,7 @@
 
             .Where(x => x.Service.BusinessId == id && x.Branch.DeletedAt == null && x.Branch.IsApproved)
 
-            .Select(x => x.Service).Distinct().OrderBy(x => x.Name).ToListAsync();
+            .Select(x => x.Service).Distinct().OrderBy(x => x.SortOrder).ThenBy(x => x.Name).ToListAsync();
 
         Services = services.Select(x => new LinkItem(x.Name, ServiceMetadata(x.DurationMinutes, x.Price), $"/service/{x.Id}")).ToList();
 
@@ -662,7 +662,7 @@
 
         ParentLinks.Add(new(item.Business.Name, "مشاهده کسب‌وکار", $"/business/{item.BusinessId}"));
 
-        Services = (await db.BranchServices.AsNoTracking().Include(x => x.Service).Where(x => x.BranchId == id).OrderBy(x => x.Service.Name).ToListAsync()).Select(x => new LinkItem(x.Service.Name, ServiceMetadata(x.Service.DurationMinutes, x.Price ?? x.Service.Price), $"/service/{x.ServiceId}")).ToList();
+        Services = (await db.BranchServices.AsNoTracking().Include(x => x.Service).Where(x => x.BranchId == id).OrderBy(x => x.Service.SortOrder).ThenBy(x => x.Service.Name).ToListAsync()).Select(x => new LinkItem(x.Service.Name, ServiceMetadata(x.Service.DurationMinutes, x.Price ?? x.Service.Price), $"/service/{x.ServiceId}")).ToList();
 
         Providers = (await db.Resources.AsNoTracking().Where(x => x.BranchId == id && x.Kind == "staff").OrderBy(x => x.Name).ToListAsync()).Select(x => new LinkItem(x.Name, item.Name, $"/provider/{x.Id}")).ToList();
 
@@ -692,7 +692,7 @@
 
         ParentLinks = [new(item.Branch.Business.Name, "کسب‌وکار", $"/business/{item.Branch.BusinessId}"), new(item.Branch.Name, "شعبه", $"/branch/{item.BranchId}")];
 
-        var branchServices = await db.BranchServices.AsNoTracking().Include(x => x.Service).Where(x => x.BranchId == item.BranchId && x.Service.ServiceResources.Any(r => r.ResourceId == id)).OrderBy(x => x.Service.Name).ToListAsync();
+        var branchServices = await db.BranchServices.AsNoTracking().Include(x => x.Service).Where(x => x.BranchId == item.BranchId && x.Service.ServiceResources.Any(r => r.ResourceId == id)).OrderBy(x => x.Service.SortOrder).ThenBy(x => x.Service.Name).ToListAsync();
 
         Services = branchServices.Select(x => new LinkItem(x.Service.Name, ServiceMetadata(x.Service.DurationMinutes, x.Price ?? x.Service.Price), $"/service/{x.ServiceId}")).ToList();
 

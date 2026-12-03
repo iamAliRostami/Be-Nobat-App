@@ -117,6 +117,61 @@ class ManagementRepositoryImpl(
 
     override suspend fun deleteResource(id: String): Result<Unit> = api.adminDeleteResource(id)
 
+    override suspend fun renewBusinessPlan(businessId: String, input: com.leon.be_nobat.domain.model.BusinessRenewInput): Result<Unit> =
+        api.adminRenewBusiness<kotlinx.serialization.json.JsonElement>(businessId, encode(input)).map { Unit }
+
+    override suspend fun uploadBusinessAvatar(businessId: String, base64Data: String, contentType: String): Result<String?> =
+        api.adminUploadBusinessAvatar<com.leon.be_nobat.domain.model.MediaUploadResponse>(
+            businessId, encode(com.leon.be_nobat.domain.model.ImageUploadInput(base64Data, contentType))
+        ).map { it.avatarUrl }
+
+    override suspend fun uploadBusinessHeader(businessId: String, base64Data: String, contentType: String): Result<String?> =
+        api.adminUploadBusinessHeader<com.leon.be_nobat.domain.model.MediaUploadResponse>(
+            businessId, encode(com.leon.be_nobat.domain.model.ImageUploadInput(base64Data, contentType))
+        ).map { it.headerUrl }
+
+    override suspend fun listBusinessGallery(businessId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> =
+        api.adminListBusinessGallery<com.leon.be_nobat.domain.model.GalleryListResponse>(businessId).map { it.items }
+
+    override suspend fun addBusinessGalleryItem(businessId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> =
+        api.adminAddBusinessGallery(businessId, encode(input))
+
+    override suspend fun deleteBusinessGalleryItem(itemId: String): Result<Unit> =
+        api.adminDeleteBusinessGallery(itemId)
+
+    override suspend fun uploadBranchAvatar(branchId: String, base64Data: String, contentType: String): Result<String?> =
+        api.adminUploadBranchAvatar<com.leon.be_nobat.domain.model.MediaUploadResponse>(
+            branchId, encode(com.leon.be_nobat.domain.model.ImageUploadInput(base64Data, contentType))
+        ).map { it.avatarUrl }
+
+    override suspend fun uploadBranchHeader(branchId: String, base64Data: String, contentType: String): Result<String?> =
+        api.adminUploadBranchHeader<com.leon.be_nobat.domain.model.MediaUploadResponse>(
+            branchId, encode(com.leon.be_nobat.domain.model.ImageUploadInput(base64Data, contentType))
+        ).map { it.headerUrl }
+
+    override suspend fun listBranchGallery(branchId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> =
+        api.adminListBranchGallery<com.leon.be_nobat.domain.model.GalleryListResponse>(branchId).map { it.items }
+
+    override suspend fun addBranchGalleryItem(branchId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> =
+        api.adminAddBranchGallery(branchId, encode(input))
+
+    override suspend fun deleteBranchGalleryItem(itemId: String): Result<Unit> =
+        api.adminDeleteBranchGallery(itemId)
+
+    override suspend fun uploadResourceAvatar(resourceId: String, base64Data: String, contentType: String): Result<String?> =
+        api.adminUploadResourceAvatar<com.leon.be_nobat.domain.model.MediaUploadResponse>(
+            resourceId, encode(com.leon.be_nobat.domain.model.ImageUploadInput(base64Data, contentType))
+        ).map { it.avatarUrl }
+
+    override suspend fun listResourceGallery(resourceId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> =
+        api.adminListResourceGallery<com.leon.be_nobat.domain.model.GalleryListResponse>(resourceId).map { it.items }
+
+    override suspend fun addResourceGalleryItem(resourceId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> =
+        api.adminAddResourceGallery(resourceId, encode(input))
+
+    override suspend fun deleteResourceGalleryItem(itemId: String): Result<Unit> =
+        api.adminDeleteResourceGallery(itemId)
+
     // ---------- memberships ----------
     override suspend fun listMemberships(
         branchId: String?, userId: String?, page: Int, pageSize: Int,

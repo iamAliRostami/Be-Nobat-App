@@ -202,6 +202,93 @@ class DemoManagementRepository(private val dataStore: DemoDataStore, private val
         }
     }
 
+    override suspend fun renewBusinessPlan(businessId: String, input: com.leon.be_nobat.domain.model.BusinessRenewInput): Result<Unit> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+    }
+
+    override suspend fun uploadBusinessAvatar(businessId: String, base64Data: String, contentType: String): Result<String?> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+        if (base64Data.isBlank()) null else "/media/business/$businessId/avatar"
+    }
+
+    override suspend fun uploadBusinessHeader(businessId: String, base64Data: String, contentType: String): Result<String?> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+        if (base64Data.isBlank()) null else "/media/business/$businessId/header"
+    }
+
+    override suspend fun listBusinessGallery(businessId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> = runCatching {
+        simulateNetworkDelay()
+        read { s -> s.businesses.firstOrNull { it.id == businessId }?.gallery.orEmpty() }
+    }
+
+    override suspend fun addBusinessGalleryItem(businessId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+        val item = com.leon.be_nobat.domain.model.GalleryItem(id = "gal_${System.currentTimeMillis()}", caption = input.caption, sortOrder = input.sortOrder, imageUrl = "")
+        update { s -> s.copy(businesses = s.businesses.map { if (it.id == businessId) it.copy(gallery = it.gallery + item) else it }) to item }
+    }
+
+    override suspend fun deleteBusinessGalleryItem(itemId: String): Result<Unit> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+        update { s -> s.copy(businesses = s.businesses.map { b -> b.copy(gallery = b.gallery.filterNot { it.id == itemId }) }) to Unit }
+    }
+
+    override suspend fun uploadBranchAvatar(branchId: String, base64Data: String, contentType: String): Result<String?> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+        if (base64Data.isBlank()) null else "/media/branch/$branchId/avatar"
+    }
+
+    override suspend fun uploadBranchHeader(branchId: String, base64Data: String, contentType: String): Result<String?> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+        if (base64Data.isBlank()) null else "/media/branch/$branchId/header"
+    }
+
+    override suspend fun listBranchGallery(branchId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> = runCatching {
+        simulateNetworkDelay()
+        read { s -> s.branches.firstOrNull { it.id == branchId }?.gallery.orEmpty() }
+    }
+
+    override suspend fun addBranchGalleryItem(branchId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+        val item = com.leon.be_nobat.domain.model.GalleryItem(id = "bgal_${System.currentTimeMillis()}", caption = input.caption, sortOrder = input.sortOrder, imageUrl = "")
+        update { s -> s.copy(branches = s.branches.map { if (it.id == branchId) it.copy(gallery = it.gallery + item) else it }) to item }
+    }
+
+    override suspend fun deleteBranchGalleryItem(itemId: String): Result<Unit> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+        update { s -> s.copy(branches = s.branches.map { b -> b.copy(gallery = b.gallery.filterNot { it.id == itemId }) }) to Unit }
+    }
+
+    override suspend fun uploadResourceAvatar(resourceId: String, base64Data: String, contentType: String): Result<String?> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+        if (base64Data.isBlank()) null else "/media/resource/$resourceId/avatar"
+    }
+
+    override suspend fun listResourceGallery(resourceId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> = runCatching {
+        simulateNetworkDelay()
+        emptyList()
+    }
+
+    override suspend fun addResourceGalleryItem(resourceId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+        com.leon.be_nobat.domain.model.GalleryItem(id = "rgal_${System.currentTimeMillis()}", caption = input.caption, sortOrder = input.sortOrder, imageUrl = "")
+    }
+
+    override suspend fun deleteResourceGalleryItem(itemId: String): Result<Unit> = runCatching {
+        simulateNetworkDelay()
+        requireActor(true)
+    }
+
     override suspend fun listBranches(businessId: String?, q: String?, includeInactive: Boolean?, page: Int, pageSize: Int): Result<ApiPage<ManagementBranch>> = runCatching {
         simulateNetworkDelay()
         read { s ->
@@ -733,7 +820,7 @@ class DemoManagementRepository(private val dataStore: DemoDataStore, private val
                 (branchId == null || branchId in it.branchIds) &&
                 it.name.matchesQuery(q) &&
                 (includeInactive == true || it.active)
-            }.demoPage(page, pageSize)
+            }.sortedWith(compareBy<ManagementService> { it.sortOrder }.thenBy { it.name }).demoPage(page, pageSize)
         }
     }
 
@@ -777,6 +864,7 @@ class DemoManagementRepository(private val dataStore: DemoDataStore, private val
                 price = input.price,
                 currency = input.currency,
                 cancellationNoticeMinutes = input.cancellationNoticeMinutes,
+                sortOrder = input.sortOrder,
                 catalogItemId = input.catalogItemId,
                 branchIds = resolvedBranchIds,
                 resourceIds = resolvedResourceIds,
@@ -833,6 +921,7 @@ class DemoManagementRepository(private val dataStore: DemoDataStore, private val
                 price = input.price,
                 currency = input.currency,
                 cancellationNoticeMinutes = input.cancellationNoticeMinutes,
+                sortOrder = input.sortOrder,
                 catalogItemId = input.catalogItemId,
                 branchIds = resolvedBranchIds,
                 resourceIds = resolvedResourceIds

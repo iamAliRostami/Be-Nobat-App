@@ -1,0 +1,401 @@
+@inject IDbContextFactory<AppDbContext> DbFactory
+@inject AdminAccessScope Access
+
+@if (Show)
+{
+    <div class="modal-backdrop" @onclick="Close" role="dialog" aria-modal="true">
+        <div class="form-modal" @onclick:stopPropagation style="max-width: 650px; max-height: 90vh; overflow-y: auto;">
+            <div class="modal-header">
+                <div>
+                    <h2>مدیریت تصاویر</h2>
+                    <p class="modal-subtitle">@Title</p>
+                </div>
+                <button type="button" class="close-button" aria-label="بستن" title="بستن" @onclick="Close">×</button>
+            </div>
+
+            @if (!string.IsNullOrEmpty(SuccessMessage))
+            {
+                <div class="success-notice" style="margin: 12px 20px;">@SuccessMessage</div>
+            }
+            @if (!string.IsNullOrEmpty(ErrorMessage))
+            {
+                <div class="auth-error" style="margin: 12px 20px;">@ErrorMessage</div>
+            }
+
+            <div class="modal-body">
+                <!-- Avatar -->
+                <div class="form-section">
+                    <h3 class="section-title"><span>👤</span> تصویر نماد / آواتار</h3>
+                    <div style="display:flex;align-items:center;gap:16px;margin-top:10px;flex-wrap:wrap;">
+                        <div style="width:68px;height:68px;border-radius:18px;border:2px solid #cbd5e1;overflow:hidden;background:#f8fafc;display:grid;place-items:center;flex-shrink:0;">
+                            @if (!string.IsNullOrEmpty(CurrentAvatarUrl))
+                            {
+                                <img src="@CurrentAvatarUrl" alt="Avatar" style="width:100%;height:100%;object-fit:cover;" />
+                            }
+                            else
+                            {
+                                <span style="font-size:24px;color:#64748b;">🖼</span>
+                            }
+                        </div>
+                        <div style="flex:1;min-width:180px;">
+                            <InputFile OnChange="UploadAvatar" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled="@Busy" />
+                            <small style="display:block;margin-top:4px;color:#64748b;">فرمت‌های مجاز: PNG, JPG, WebP, SVG (حداکثر ۵ مگابایت)</small>
+                        </div>
+                        @if (!string.IsNullOrEmpty(CurrentAvatarUrl))
+                        {
+                            <button type="button" class="action-danger" @onclick="RemoveAvatar" disabled="@Busy">حذف</button>
+                        }
+                    </div>
+                </div>
+
+                @if (SupportsHeader)
+                {
+                    <!-- Header Banner -->
+                    <div class="form-section" style="margin-top:16px;">
+                        <h3 class="section-title"><span>🖼️</span> تصویر پس‌زمینه هدر (بنر)</h3>
+                        <div style="display:flex;flex-direction:column;gap:10px;margin-top:10px;">
+                            @if (!string.IsNullOrEmpty(CurrentHeaderUrl))
+                            {
+                                <div style="width:100%;height:120px;border-radius:12px;overflow:hidden;border:1px solid #cbd5e1;background:#f8fafc;">
+                                    <img src="@CurrentHeaderUrl" alt="Header" style="width:100%;height:100%;object-fit:cover;" />
+                                </div>
+                            }
+                            <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
+                                <div style="flex:1;">
+                                    <InputFile OnChange="UploadHeader" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled="@Busy" />
+                                </div>
+                                @if (!string.IsNullOrEmpty(CurrentHeaderUrl))
+                                {
+                                    <button type="button" class="action-danger" @onclick="RemoveHeader" disabled="@Busy">حذف بنر</button>
+                                }
+                            </div>
+                            <small style="color:#64748b;">نسبت پیشنهادی: ۳ به ۱ (مثلاً ۱۲۰۰ در ۴۰۰ پیکسل)</small>
+                        </div>
+                    </div>
+                }
+
+                <!-- Gallery -->
+                <div class="form-section" style="margin-top:16px;">
+                    <h3 class="section-title"><span>📸</span> گالری تصاویر</h3>
+                    <div style="display:flex;flex-direction:column;gap:10px;background:#f8fafc;padding:12px;border-radius:12px;border:1px solid #e2e8f0;">
+                        <b>افزودن عکس جدید به گالری</b>
+                        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
+                            <InputFile OnChange="OnGalleryFileSelected" accept="image/png,image/jpeg,image/webp,image/svg+xml" disabled="@Busy" />
+                            <input placeholder="عنوان یا توضیح تصویر (اختیاری)..." @bind="NewCaption" style="flex:1;min-width:180px;padding:8px 12px;border-radius:8px;border:1px solid #cbd5e1;" />
+                            <button type="button" class="action-primary" @onclick="AddGalleryPhoto" disabled="@(SelectedBytes == null || Busy)">+ ثبت عکس</button>
+                        </div>
+                    </div>
+
+                    @if (Gallery.Count > 0)
+                    {
+                        <div style="display:grid;grid-template-columns:repeat(auto-fill, minmax(110px, 1fr));gap:10px;margin-top:14px;">
+                            @foreach (var item in Gallery)
+                            {
+                                <div @key="item.Id" style="position:relative;border-radius:10px;overflow:hidden;border:1px solid #cbd5e1;aspect-ratio:1/1;">
+                                    <img src="@item.ImageUrl" alt="@item.Caption" style="width:100%;height:100%;object-fit:cover;" />
+                                    <button type="button" title="حذف این تصویر" @onclick="() => DeleteGalleryPhoto(item.Id)" disabled="@Busy"
+                                            style="position:absolute;top:4px;left:4px;background:rgba(239,68,68,0.9);color:#fff;border:none;border-radius:50%;width:24px;height:24px;cursor:pointer;font-size:14px;display:grid;place-items:center;">×</button>
+                                    @if (!string.IsNullOrWhiteSpace(item.Caption))
+                                    {
+                                        <span style="position:absolute;bottom:0;left:0;right:0;background:rgba(0,0,0,0.7);color:#fff;font-size:10px;padding:2px 4px;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;">@item.Caption</span>
+                                    }
+                                </div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <p style="font-size:12px;color:#64748b;margin-top:10px;">هنوز تصویری در گالری ثبت نشده است.</p>
+                    }
+                </div>
+            </div>
+
+            <div class="modal-footer">
+                <button type="button" class="action-secondary" @onclick="Close">بستن</button>
+            </div>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter] public bool Show { get; set; }
+    [Parameter] public EventCallback<bool> ShowChanged { get; set; }
+    [Parameter] public string EntityKind { get; set; } = "branch"; // business | branch | resource
+    [Parameter] public Guid EntityId { get; set; }
+    [Parameter] public string Title { get; set; } = "";
+    [Parameter] public EventCallback OnChanged { get; set; }
+
+    private sealed record GalleryRow(Guid Id, string? Caption, int SortOrder, string ImageUrl);
+
+    private string? CurrentAvatarUrl;
+    private string? CurrentHeaderUrl;
+    private List<GalleryRow> Gallery = [];
+    private bool Busy;
+    private string? SuccessMessage;
+    private string? ErrorMessage;
+    private byte[]? SelectedBytes;
+    private string SelectedContentType = "image/jpeg";
+    private string NewCaption = "";
+    private Guid LoadedEntityId;
+    private string LoadedKind = "";
+
+    private bool SupportsHeader => EntityKind is "business" or "branch";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (Show && EntityId != Guid.Empty && (LoadedEntityId != EntityId || LoadedKind != EntityKind))
+        {
+            LoadedEntityId = EntityId;
+            LoadedKind = EntityKind;
+            SuccessMessage = ErrorMessage = null;
+            SelectedBytes = null;
+            NewCaption = "";
+            await LoadMediaAsync();
+        }
+        else if (!Show)
+        {
+            LoadedEntityId = Guid.Empty;
+        }
+    }
+
+    private async Task Close()
+    {
+        Show = false;
+        await ShowChanged.InvokeAsync(false);
+    }
+
+    private async Task<bool> CanManageAsync()
+    {
+        return EntityKind switch
+        {
+            "business" => await Access.CanManageBusinessMediaAsync(EntityId),
+            "branch" => await Access.CanManageBranchMediaAsync(EntityId),
+            "resource" => await Access.CanManageResourceMediaAsync(EntityId),
+            _ => false,
+        };
+    }
+
+    private async Task LoadMediaAsync()
+    {
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var ticks = DateTime.UtcNow.Ticks;
+        if (EntityKind == "business")
+        {
+            var b = await db.Businesses.AsNoTracking().Where(x => x.Id == EntityId).Select(x => new { HasAvatar = x.AvatarData != null, HasHeader = x.HeaderData != null }).FirstOrDefaultAsync();
+            CurrentAvatarUrl = b?.HasAvatar == true ? $"/media/business/{EntityId}/avatar?t={ticks}" : null;
+            CurrentHeaderUrl = b?.HasHeader == true ? $"/media/business/{EntityId}/header?t={ticks}" : null;
+            Gallery = await db.BusinessGalleryItems.AsNoTracking().Where(g => g.BusinessId == EntityId).OrderBy(g => g.SortOrder).Select(g => new GalleryRow(g.Id, g.Caption, g.SortOrder, $"/media/business/gallery/{g.Id}")).ToListAsync();
+        }
+        else if (EntityKind == "branch")
+        {
+            var br = await db.Branches.AsNoTracking().Where(x => x.Id == EntityId).Select(x => new { HasAvatar = x.AvatarData != null, HasHeader = x.HeaderData != null }).FirstOrDefaultAsync();
+            CurrentAvatarUrl = br?.HasAvatar == true ? $"/media/branch/{EntityId}/avatar?t={ticks}" : null;
+            CurrentHeaderUrl = br?.HasHeader == true ? $"/media/branch/{EntityId}/header?t={ticks}" : null;
+            Gallery = await db.BranchGalleryItems.AsNoTracking().Where(g => g.BranchId == EntityId).OrderBy(g => g.SortOrder).Select(g => new GalleryRow(g.Id, g.Caption, g.SortOrder, $"/media/branch/gallery/{g.Id}")).ToListAsync();
+        }
+        else if (EntityKind == "resource")
+        {
+            var res = await db.Resources.AsNoTracking().Where(x => x.Id == EntityId).Select(x => new { HasAvatar = x.AvatarData != null }).FirstOrDefaultAsync();
+            CurrentAvatarUrl = res?.HasAvatar == true ? $"/media/resource/{EntityId}/avatar?t={ticks}" : null;
+            CurrentHeaderUrl = null;
+            Gallery = await db.ResourceGalleryItems.AsNoTracking().Where(g => g.ResourceId == EntityId).OrderBy(g => g.SortOrder).Select(g => new GalleryRow(g.Id, g.Caption, g.SortOrder, $"/media/resource/gallery/{g.Id}")).ToListAsync();
+        }
+    }
+
+    private static async Task<(byte[]? Bytes, string ContentType, string? Error)> ReadFileAsync(InputFileChangeEventArgs e)
+    {
+        var file = e.File;
+        if (file.Size > 5 * 1024 * 1024) return (null, "", "حجم فایل نباید بیش از ۵ مگابایت باشد.");
+        using var stream = file.OpenReadStream(5 * 1024 * 1024);
+        using var ms = new MemoryStream();
+        await stream.CopyToAsync(ms);
+        var ct = string.IsNullOrWhiteSpace(file.ContentType) ? "image/jpeg" : file.ContentType.ToLowerInvariant();
+        return (ms.ToArray(), ct, null);
+    }
+
+    private async Task UploadAvatar(InputFileChangeEventArgs e)
+    {
+        Busy = true; ErrorMessage = SuccessMessage = null;
+        try
+        {
+            var (bytes, ct, err) = await ReadFileAsync(e);
+            if (err is not null || bytes is null) { ErrorMessage = err; return; }
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (!await CanManageAsync()) { ErrorMessage = "دسترسی مجاز نیست."; return; }
+            if (EntityKind == "business")
+            {
+                var x = await db.Businesses.FirstOrDefaultAsync(b => b.Id == EntityId);
+                if (x != null) { x.AvatarData = bytes; x.AvatarContentType = ct; x.UpdatedAt = DateTimeOffset.UtcNow; }
+            }
+            else if (EntityKind == "branch")
+            {
+                var x = await db.Branches.FirstOrDefaultAsync(b => b.Id == EntityId);
+                if (x != null) { x.AvatarData = bytes; x.AvatarContentType = ct; x.UpdatedAt = DateTimeOffset.UtcNow; }
+            }
+            else if (EntityKind == "resource")
+            {
+                var x = await db.Resources.FirstOrDefaultAsync(r => r.Id == EntityId);
+                if (x != null) { x.AvatarData = bytes; x.AvatarContentType = ct; x.UpdatedAt = DateTimeOffset.UtcNow; }
+            }
+            await db.SaveChangesAsync();
+            await LoadMediaAsync();
+            SuccessMessage = "تصویر آواتار با موفقیت ذخیره شد.";
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) { ErrorMessage = "خطا در بارگذاری تصویر: " + ex.Message; }
+        finally { Busy = false; }
+    }
+
+    private async Task RemoveAvatar()
+    {
+        Busy = true; ErrorMessage = SuccessMessage = null;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (!await CanManageAsync()) { ErrorMessage = "دسترسی مجاز نیست."; return; }
+            if (EntityKind == "business")
+            {
+                var x = await db.Businesses.FirstOrDefaultAsync(b => b.Id == EntityId);
+                if (x != null) { x.AvatarData = null; x.AvatarContentType = null; x.UpdatedAt = DateTimeOffset.UtcNow; }
+            }
+            else if (EntityKind == "branch")
+            {
+                var x = await db.Branches.FirstOrDefaultAsync(b => b.Id == EntityId);
+                if (x != null) { x.AvatarData = null; x.AvatarContentType = null; x.UpdatedAt = DateTimeOffset.UtcNow; }
+            }
+            else if (EntityKind == "resource")
+            {
+                var x = await db.Resources.FirstOrDefaultAsync(r => r.Id == EntityId);
+                if (x != null) { x.AvatarData = null; x.AvatarContentType = null; x.UpdatedAt = DateTimeOffset.UtcNow; }
+            }
+            await db.SaveChangesAsync();
+            await LoadMediaAsync();
+            SuccessMessage = "تصویر آواتار حذف شد.";
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) { ErrorMessage = "خطا در حذف تصویر: " + ex.Message; }
+        finally { Busy = false; }
+    }
+
+    private async Task UploadHeader(InputFileChangeEventArgs e)
+    {
+        if (!SupportsHeader) return;
+        Busy = true; ErrorMessage = SuccessMessage = null;
+        try
+        {
+            var (bytes, ct, err) = await ReadFileAsync(e);
+            if (err is not null || bytes is null) { ErrorMessage = err; return; }
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (!await CanManageAsync()) { ErrorMessage = "دسترسی مجاز نیست."; return; }
+            if (EntityKind == "business")
+            {
+                var x = await db.Businesses.FirstOrDefaultAsync(b => b.Id == EntityId);
+                if (x != null) { x.HeaderData = bytes; x.HeaderContentType = ct; x.UpdatedAt = DateTimeOffset.UtcNow; }
+            }
+            else if (EntityKind == "branch")
+            {
+                var x = await db.Branches.FirstOrDefaultAsync(b => b.Id == EntityId);
+                if (x != null) { x.HeaderData = bytes; x.HeaderContentType = ct; x.UpdatedAt = DateTimeOffset.UtcNow; }
+            }
+            await db.SaveChangesAsync();
+            await LoadMediaAsync();
+            SuccessMessage = "تصویر بنر هدر با موفقیت ذخیره شد.";
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) { ErrorMessage = "خطا در بارگذاری بنر: " + ex.Message; }
+        finally { Busy = false; }
+    }
+
+    private async Task RemoveHeader()
+    {
+        if (!SupportsHeader) return;
+        Busy = true; ErrorMessage = SuccessMessage = null;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (!await CanManageAsync()) { ErrorMessage = "دسترسی مجاز نیست."; return; }
+            if (EntityKind == "business")
+            {
+                var x = await db.Businesses.FirstOrDefaultAsync(b => b.Id == EntityId);
+                if (x != null) { x.HeaderData = null; x.HeaderContentType = null; x.UpdatedAt = DateTimeOffset.UtcNow; }
+            }
+            else if (EntityKind == "branch")
+            {
+                var x = await db.Branches.FirstOrDefaultAsync(b => b.Id == EntityId);
+                if (x != null) { x.HeaderData = null; x.HeaderContentType = null; x.UpdatedAt = DateTimeOffset.UtcNow; }
+            }
+            await db.SaveChangesAsync();
+            await LoadMediaAsync();
+            SuccessMessage = "تصویر بنر هدر حذف شد.";
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) { ErrorMessage = "خطا در حذف بنر: " + ex.Message; }
+        finally { Busy = false; }
+    }
+
+    private async Task OnGalleryFileSelected(InputFileChangeEventArgs e)
+    {
+        ErrorMessage = null;
+        var (bytes, ct, err) = await ReadFileAsync(e);
+        if (err is not null) { ErrorMessage = err; SelectedBytes = null; return; }
+        SelectedBytes = bytes;
+        SelectedContentType = ct;
+    }
+
+    private async Task AddGalleryPhoto()
+    {
+        if (SelectedBytes is null) return;
+        Busy = true; ErrorMessage = SuccessMessage = null;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (!await CanManageAsync()) { ErrorMessage = "دسترسی مجاز نیست."; return; }
+            var caption = string.IsNullOrWhiteSpace(NewCaption) ? null : NewCaption.Trim();
+            if (EntityKind == "business")
+                db.BusinessGalleryItems.Add(new BusinessGalleryItem { BusinessId = EntityId, Caption = caption, SortOrder = Gallery.Count, ContentType = SelectedContentType, ImageData = SelectedBytes });
+            else if (EntityKind == "branch")
+                db.BranchGalleryItems.Add(new BranchGalleryItem { BranchId = EntityId, Caption = caption, SortOrder = Gallery.Count, ContentType = SelectedContentType, ImageData = SelectedBytes });
+            else if (EntityKind == "resource")
+                db.ResourceGalleryItems.Add(new ResourceGalleryItem { ResourceId = EntityId, Caption = caption, SortOrder = Gallery.Count, ContentType = SelectedContentType, ImageData = SelectedBytes });
+            await db.SaveChangesAsync();
+            SelectedBytes = null;
+            NewCaption = "";
+            await LoadMediaAsync();
+            SuccessMessage = "تصویر جدید به گالری اضافه شد.";
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) { ErrorMessage = "خطا در ثبت تصویر گالری: " + ex.Message; }
+        finally { Busy = false; }
+    }
+
+    private async Task DeleteGalleryPhoto(Guid id)
+    {
+        Busy = true; ErrorMessage = SuccessMessage = null;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            if (!await CanManageAsync()) { ErrorMessage = "دسترسی مجاز نیست."; return; }
+            if (EntityKind == "business")
+            {
+                var item = await db.BusinessGalleryItems.FirstOrDefaultAsync(g => g.Id == id && g.BusinessId == EntityId);
+                if (item != null) db.BusinessGalleryItems.Remove(item);
+            }
+            else if (EntityKind == "branch")
+            {
+                var item = await db.BranchGalleryItems.FirstOrDefaultAsync(g => g.Id == id && g.BranchId == EntityId);
+                if (item != null) db.BranchGalleryItems.Remove(item);
+            }
+            else if (EntityKind == "resource")
+            {
+                var item = await db.ResourceGalleryItems.FirstOrDefaultAsync(g => g.Id == id && g.ResourceId == EntityId);
+                if (item != null) db.ResourceGalleryItems.Remove(item);
+            }
+            await db.SaveChangesAsync();
+            await LoadMediaAsync();
+            SuccessMessage = "تصویر از گالری حذف شد.";
+            await OnChanged.InvokeAsync();
+        }
+        catch (Exception ex) { ErrorMessage = "خطا در حذف تصویر گالری: " + ex.Message; }
+        finally { Busy = false; }
+    }
+}

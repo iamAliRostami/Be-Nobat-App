@@ -7,4 +7,5 @@ docs
 *.dump
 **/bin
 **/obj
+publish
 

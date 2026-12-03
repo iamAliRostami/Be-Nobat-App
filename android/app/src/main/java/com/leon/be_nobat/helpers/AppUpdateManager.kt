@@ -29,6 +29,17 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
 
+data class UpdatePromptPlan(
+    val channel: StoreChannel,
+    val versionCode: Int,
+    val versionName: String,
+    val releaseNotes: String,
+    val isForceUpdate: Boolean,
+    val downloadUrl: String,
+    val storePackageName: String,
+    val storeInstalled: Boolean,
+)
+
 object AppUpdateManager {
 
     private var hasCheckedInThisSession = false
@@ -45,30 +56,156 @@ object AppUpdateManager {
         }
 
         val currentVersionCode = BuildConfig.VERSION_CODE
+        val channel = StoreChannel.from(BuildConfig.STORE_CHANNEL)
 
         scope.launch {
-            val result = apiClient.checkAppUpdate(currentVersionCode)
-            result.onSuccess { updateInfo ->
-                hasCheckedInThisSession = true
-                if (updateInfo.hasUpdate && updateInfo.versionCode > currentVersionCode) {
-                    showUpdateDialog(activity, updateInfo)
-                } else {
-                    onUpdateNotAvailable?.invoke()
+            val plan = when (channel) {
+                StoreChannel.DIRECT -> {
+                    val backendInfo = apiClient.checkAppUpdate(currentVersionCode, channel.id).getOrNull()
+                    resolveUpdatePlan(
+                        channel = channel,
+                        currentVersionCode = currentVersionCode,
+                        storeResult = StoreUpdateCheckResult.NotApplicable,
+                        backendInfo = backendInfo,
+                    )
                 }
-            }.onFailure {
-                // در صورت بروز خطا در دریافت نسخه، جریان کاربری قطع نشود
+
+                StoreChannel.BAZAAR, StoreChannel.MYKET -> {
+                    when (val storeResult = StoreUpdateChecker.checkStoreUpdate(activity, channel, currentVersionCode)) {
+                        is StoreUpdateCheckResult.Available -> {
+                            // در نسخه‌های استور، وجود آپدیت از خود استور استعلام می‌شود و بک‌اند فقط برای اجباری بودن بررسی می‌گردد.
+                            val backendInfo = apiClient.checkAppUpdate(currentVersionCode, channel.id).getOrNull()
+                            resolveUpdatePlan(
+                                channel = channel,
+                                currentVersionCode = currentVersionCode,
+                                storeResult = storeResult,
+                                backendInfo = backendInfo,
+                            )
+                        }
+
+                        StoreUpdateCheckResult.StoreNotInstalled -> {
+                            val backendInfo = apiClient.checkAppUpdate(currentVersionCode, channel.id).getOrNull()
+                            resolveUpdatePlan(
+                                channel = channel,
+                                currentVersionCode = currentVersionCode,
+                                storeResult = storeResult,
+                                backendInfo = backendInfo,
+                            )
+                        }
+
+                        StoreUpdateCheckResult.UpToDateOrUnavailable,
+                        StoreUpdateCheckResult.NotApplicable -> null
+                    }
+                }
+            }
+
+            hasCheckedInThisSession = true
+            if (plan != null) {
+                showUpdateDialog(activity, plan)
+            } else {
                 onUpdateNotAvailable?.invoke()
             }
         }
     }
 
-    private fun showUpdateDialog(activity: Activity, info: AppUpdateInfo) {
+    internal fun resolveUpdatePlan(
+        channel: StoreChannel,
+        currentVersionCode: Int,
+        storeResult: StoreUpdateCheckResult,
+        backendInfo: AppUpdateInfo?,
+    ): UpdatePromptPlan? {
+        return when (channel) {
+            StoreChannel.DIRECT -> {
+                if (backendInfo == null || !backendInfo.hasUpdate || backendInfo.versionCode <= currentVersionCode) {
+                    return null
+                }
+                UpdatePromptPlan(
+                    channel = channel,
+                    versionCode = backendInfo.versionCode,
+                    versionName = backendInfo.versionName,
+                    releaseNotes = backendInfo.releaseNotes,
+                    isForceUpdate = backendInfo.isForceUpdate,
+                    downloadUrl = backendInfo.downloadUrl,
+                    storePackageName = "",
+                    storeInstalled = false,
+                )
+            }
+
+            StoreChannel.BAZAAR, StoreChannel.MYKET -> {
+                when (storeResult) {
+                    is StoreUpdateCheckResult.Available -> {
+                        val storeVersion = storeResult.versionCode.toInt()
+                        val matchingBackendVersionName = if (
+                            backendInfo != null &&
+                            backendInfo.versionCode == storeVersion &&
+                            backendInfo.versionName.isNotBlank()
+                        ) {
+                            backendInfo.versionName
+                        } else {
+                            ""
+                        }
+                        val defaultStoreNotes = if (channel == StoreChannel.BAZAAR) {
+                            "نسخه جدید در کافه‌بازار منتشر شده است."
+                        } else {
+                            "نسخه جدید در مایکت منتشر شده است."
+                        }
+                        val notes = storeResult.releaseNotes?.takeIf { it.isNotBlank() }
+                            ?: backendInfo?.releaseNotes?.takeIf { it.isNotBlank() }
+                            ?: defaultStoreNotes
+                        val targetPackage = if (channel == StoreChannel.BAZAAR) {
+                            backendInfo?.bazaarPackageName?.takeIf { it.isNotBlank() } ?: BuildConfig.APPLICATION_ID
+                        } else {
+                            backendInfo?.myketPackageName?.takeIf { it.isNotBlank() } ?: BuildConfig.APPLICATION_ID
+                        }
+
+                        UpdatePromptPlan(
+                            channel = channel,
+                            versionCode = storeVersion,
+                            versionName = matchingBackendVersionName,
+                            releaseNotes = notes,
+                            isForceUpdate = backendInfo?.isForceUpdate == true,
+                            downloadUrl = backendInfo?.downloadUrl.orEmpty(),
+                            storePackageName = targetPackage,
+                            storeInstalled = true,
+                        )
+                    }
+
+                    StoreUpdateCheckResult.StoreNotInstalled -> {
+                        if (backendInfo == null || !backendInfo.hasUpdate || backendInfo.versionCode <= currentVersionCode) {
+                            return null
+                        }
+                        val targetPackage = if (channel == StoreChannel.BAZAAR) {
+                            backendInfo.bazaarPackageName.takeIf { it.isNotBlank() } ?: BuildConfig.APPLICATION_ID
+                        } else {
+                            backendInfo.myketPackageName.takeIf { it.isNotBlank() } ?: BuildConfig.APPLICATION_ID
+                        }
+                        UpdatePromptPlan(
+                            channel = channel,
+                            versionCode = backendInfo.versionCode,
+                            versionName = backendInfo.versionName,
+                            releaseNotes = backendInfo.releaseNotes,
+                            isForceUpdate = backendInfo.isForceUpdate,
+                            downloadUrl = backendInfo.downloadUrl,
+                            storePackageName = targetPackage,
+                            storeInstalled = false,
+                        )
+                    }
+
+                    StoreUpdateCheckResult.UpToDateOrUnavailable,
+                    StoreUpdateCheckResult.NotApplicable -> null
+                }
+            }
+        }
+    }
+
+    private fun showUpdateDialog(activity: Activity, plan: UpdatePromptPlan) {
         if (activity.isFinishing || activity.isDestroyed) return
 
         val view = LayoutInflater.from(activity).inflate(R.layout.dialog_app_update, null)
         val tvVersion = view.findViewById<TextView>(R.id.tvUpdateVersion)
         val tvNotes = view.findViewById<TextView>(R.id.tvReleaseNotes)
         val btnBazaar = view.findViewById<MaterialButton>(R.id.btnUpdateBazaar)
+        val btnMyket = view.findViewById<MaterialButton>(R.id.btnUpdateMyket)
         val btnDirect = view.findViewById<MaterialButton>(R.id.btnUpdateDirect)
         val btnLater = view.findViewById<MaterialButton>(R.id.btnUpdateLater)
         val layoutProgress = view.findViewById<View>(R.id.layoutDownloadProgress)
@@ -76,15 +213,23 @@ object AppUpdateManager {
         val progressBar = view.findViewById<ProgressBar>(R.id.progressBarDownload)
         val layoutActions = view.findViewById<View>(R.id.layoutActionButtons)
 
-        tvVersion.text = "نسخه ${info.versionName} (کد ${info.versionCode})"
-        tvNotes.text = if (info.releaseNotes.isNotBlank()) info.releaseNotes else "بهبود عملکرد و ارتقای پایداری سامانه"
+        tvVersion.text = if (plan.versionName.isNotBlank()) {
+            "نسخه ${plan.versionName} (کد ${plan.versionCode})"
+        } else {
+            "نسخه جدید (کد ${plan.versionCode})"
+        }
+        tvNotes.text = if (plan.releaseNotes.isNotBlank()) {
+            plan.releaseNotes
+        } else {
+            "بهبود عملکرد و ارتقای پایداری سامانه"
+        }
 
         val dialog = MaterialAlertDialogBuilder(activity)
             .setView(view)
-            .setCancelable(!info.isForceUpdate)
+            .setCancelable(!plan.isForceUpdate)
             .create()
 
-        if (info.isForceUpdate) {
+        if (plan.isForceUpdate) {
             btnLater.visibility = View.GONE
             dialog.setCanceledOnTouchOutside(false)
         } else {
@@ -94,79 +239,145 @@ object AppUpdateManager {
             }
         }
 
-        // ۱. به‌روزرسانی از کافه بازار
-        btnBazaar.setOnClickListener {
-            openBazaar(activity, info.bazaarPackageName)
-            if (!info.isForceUpdate) {
-                dialog.dismiss()
+        val startDirectDownload = {
+            if (plan.downloadUrl.isBlank()) {
+                Toast.makeText(activity, "لینک دانلود مستقیم در حال حاضر در دسترس نیست.", Toast.LENGTH_LONG).show()
+            } else {
+                layoutProgress.visibility = View.VISIBLE
+                layoutActions.visibility = View.GONE
+                dialog.setCancelable(false)
+
+                downloadApk(
+                    activity = activity,
+                    downloadUrl = plan.downloadUrl,
+                    versionName = plan.versionName.ifBlank { plan.versionCode.toString() },
+                    onProgress = { percent ->
+                        activity.runOnUiThread {
+                            if (percent >= 0) {
+                                progressBar.isIndeterminate = false
+                                progressBar.progress = percent
+                                tvDownloadStatus.text = "در حال دانلود فایل به‌روزرسانی ($percent%)..."
+                            } else {
+                                progressBar.isIndeterminate = true
+                                tvDownloadStatus.text = "در حال برقراری ارتباط و دانلود..."
+                            }
+                        }
+                    },
+                    onSuccess = { savedLocation ->
+                        activity.runOnUiThread {
+                            if (!activity.isFinishing && !activity.isDestroyed) {
+                                dialog.dismiss()
+                                showDownloadCompletedDialog(
+                                    activity = activity,
+                                    versionName = plan.versionName.ifBlank { plan.versionCode.toString() },
+                                    savedLocation = savedLocation,
+                                )
+                            }
+                        }
+                    },
+                    onError = { message ->
+                        activity.runOnUiThread {
+                            layoutProgress.visibility = View.GONE
+                            layoutActions.visibility = View.VISIBLE
+                            dialog.setCancelable(!plan.isForceUpdate)
+                            Toast.makeText(activity, "خطا در دانلود فایل: $message", Toast.LENGTH_LONG).show()
+                        }
+                    }
+                )
             }
         }
 
-        // ۲. دانلود مستقیم فایل APK
-        btnDirect.setOnClickListener {
-            layoutProgress.visibility = View.VISIBLE
-            layoutActions.visibility = View.GONE
-            dialog.setCancelable(false)
+        when (plan.channel) {
+            StoreChannel.DIRECT -> {
+                btnBazaar.visibility = View.GONE
+                btnMyket.visibility = View.GONE
+                btnDirect.visibility = View.VISIBLE
+                btnDirect.setOnClickListener { startDirectDownload() }
+            }
 
-            downloadApk(
-                activity = activity,
-                downloadUrl = info.downloadUrl,
-                versionName = info.versionName,
-                onProgress = { percent ->
-                    activity.runOnUiThread {
-                        if (percent >= 0) {
-                            progressBar.isIndeterminate = false
-                            progressBar.progress = percent
-                            tvDownloadStatus.text = "در حال دانلود فایل به‌روزرسانی ($percent%)..."
-                        } else {
-                            progressBar.isIndeterminate = true
-                            tvDownloadStatus.text = "در حال برقراری ارتباط و دانلود..."
-                        }
-                    }
-                },
-                onSuccess = { savedLocation ->
-                    activity.runOnUiThread {
-                        if (!activity.isFinishing && !activity.isDestroyed) {
+            StoreChannel.BAZAAR -> {
+                btnBazaar.visibility = View.VISIBLE
+                btnMyket.visibility = View.GONE
+                btnDirect.visibility = View.GONE
+                btnBazaar.setOnClickListener {
+                    if (plan.storeInstalled && openBazaarApp(activity, plan.storePackageName)) {
+                        if (!plan.isForceUpdate) {
                             dialog.dismiss()
-                            showDownloadCompletedDialog(activity, info.versionName, savedLocation)
                         }
-                    }
-                },
-                onError = { message ->
-                    activity.runOnUiThread {
-                        layoutProgress.visibility = View.GONE
-                        layoutActions.visibility = View.VISIBLE
-                        dialog.setCancelable(!info.isForceUpdate)
-                        Toast.makeText(activity, "خطا در دانلود فایل: $message", Toast.LENGTH_LONG).show()
+                    } else {
+                        confirmDirectFallback(
+                            activity = activity,
+                            storeName = "کافه‌بازار",
+                            onConfirm = startDirectDownload,
+                        )
                     }
                 }
-            )
+            }
+
+            StoreChannel.MYKET -> {
+                btnBazaar.visibility = View.GONE
+                btnMyket.visibility = View.VISIBLE
+                btnDirect.visibility = View.GONE
+                btnMyket.setOnClickListener {
+                    if (plan.storeInstalled && openMyketApp(activity, plan.storePackageName)) {
+                        if (!plan.isForceUpdate) {
+                            dialog.dismiss()
+                        }
+                    } else {
+                        confirmDirectFallback(
+                            activity = activity,
+                            storeName = "مایکت",
+                            onConfirm = startDirectDownload,
+                        )
+                    }
+                }
+            }
         }
 
         dialog.show()
     }
 
-    private fun openBazaar(context: Context, packageName: String) {
+    private fun confirmDirectFallback(
+        activity: Activity,
+        storeName: String,
+        onConfirm: () -> Unit,
+    ) {
+        if (activity.isFinishing || activity.isDestroyed) return
+
+        MaterialAlertDialogBuilder(activity)
+            .setTitle("$storeName نصب نیست")
+            .setMessage("برنامهٔ $storeName روی دستگاه شما نصب نیست. آیا مایل هستید نسخهٔ جدید به‌صورت مستقیم دانلود شود؟")
+            .setPositiveButton("تایید و دانلود مستقیم") { _, _ ->
+                onConfirm()
+            }
+            .setNegativeButton("انصراف", null)
+            .show()
+    }
+
+    private fun openBazaarApp(context: Context, packageName: String): Boolean {
         val targetPackage = if (packageName.isNotBlank()) packageName else context.packageName
-        try {
+        return runCatching {
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 data = Uri.parse("bazaar://details?id=$targetPackage")
-                setPackage("com.farsitel.bazaar")
+                setPackage(StoreUpdateChecker.BAZAAR_PACKAGE)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
-        } catch (e: Exception) {
-            // کافه بازار نصب نیست؛ باز کردن در مرورگر وب
-            try {
-                val webIntent = Intent(Intent.ACTION_VIEW).apply {
-                    data = Uri.parse("https://cafebazaar.ir/app/$targetPackage")
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(webIntent)
-            } catch (ex: Exception) {
-                Toast.makeText(context, "امکان باز کردن صفحه کافه‌بازار وجود ندارد.", Toast.LENGTH_SHORT).show()
+            true
+        }.getOrDefault(false)
+    }
+
+    private fun openMyketApp(context: Context, packageName: String): Boolean {
+        val targetPackage = if (packageName.isNotBlank()) packageName else context.packageName
+        return runCatching {
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                data = Uri.parse("myket://details?id=$targetPackage")
+                setPackage(StoreUpdateChecker.MYKET_PACKAGE)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-        }
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
     }
 
     private fun openConnectionWithRedirects(

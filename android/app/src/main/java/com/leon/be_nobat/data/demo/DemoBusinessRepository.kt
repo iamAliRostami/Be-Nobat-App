@@ -136,7 +136,9 @@ class DemoBusinessRepository(
                 )
             }
 
-            val services = state.services.filter { it.businessId == actualId && it.active }.map { s ->
+            val services = state.services.filter { it.businessId == actualId && it.active }
+                .sortedWith(compareBy<com.leon.be_nobat.domain.model.ManagementService> { it.sortOrder }.thenBy { it.name })
+                .map { s ->
                 Service(
                     id = s.id,
                     businessId = s.businessId,
@@ -145,6 +147,7 @@ class DemoBusinessRepository(
                     durationMinutes = s.durationMinutes,
                     price = s.price,
                     currency = s.currency,
+                    sortOrder = s.sortOrder,
                 )
             }
 
@@ -255,6 +258,7 @@ class DemoBusinessRepository(
         dataStore.read { state ->
             val services = state.services
                 .filter { it.businessId == businessId && it.active && it.branchIds.contains(branchId) }
+                .sortedWith(compareBy<com.leon.be_nobat.domain.model.ManagementService> { it.sortOrder }.thenBy { it.name })
                 .map { s ->
                     Service(
                         id = s.id,
@@ -264,6 +268,7 @@ class DemoBusinessRepository(
                         durationMinutes = s.durationMinutes,
                         price = state.branchServices.firstOrNull { it.branchId == branchId && it.serviceId == s.id }?.effectivePrice ?: s.price,
                         currency = s.currency,
+                        sortOrder = s.sortOrder,
                     )
                 }
             ApiItems(items = services)

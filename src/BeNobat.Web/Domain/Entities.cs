@@ -172,6 +172,7 @@ public sealed class Branch : Entity, ISocialMediaHolder
 public sealed class Service : Entity
 {
     public int? CancellationNoticeMinutes { get; set; }
+    public int SortOrder { get; set; }
 
     public Guid BusinessId { get; set; }
     public Guid? CatalogItemId { get; set; }
@@ -413,6 +414,7 @@ public sealed class PlatformPricingSettings : Entity
     public string LinkedIn { get; set; } = "";
     public string Aparat { get; set; } = "";
     public string CafeBazaarUrl { get; set; } = "https://cafebazaar.ir/app/com.leon.be_nobat";
+    public string MyketUrl { get; set; } = "https://myket.ir/app/com.leon.be_nobat";
     public string DirectApkUrl { get; set; } = "";
     public int DiscountPercent3Months { get; set; } = 10;
     public int DiscountPercent6Months { get; set; } = 20;

@@ -57,10 +57,11 @@ class AdminBranchEditActivity : BaseActivity() {
     private var businessFilterAdapter: BusinessFilterAdapter? = null
 
     private var onImagePickedCallback: ((Uri) -> Unit)? = null
+    private var pendingCropAspectRatio: Float = 0f
     private val cropReceiptLauncher = registerForActivityResult(ImageCropContract()) { croppedUri: Uri? -> if (croppedUri != null) onImagePickedCallback?.invoke(croppedUri) }
     private val pickReceiptLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            cropReceiptLauncher.launch(ImageCropRequest(uri, aspectRatio = 0f))
+            cropReceiptLauncher.launch(ImageCropRequest(uri, aspectRatio = pendingCropAspectRatio))
         }
     }
 
@@ -491,6 +492,28 @@ class AdminBranchEditActivity : BaseActivity() {
                     activity = this@AdminBranchEditActivity,
                     branch = b,
                     managementRepository = managementRepository,
+                    onPickImage = { aspect, cb ->
+                        pendingCropAspectRatio = aspect
+                        onImagePickedCallback = cb
+                        pickReceiptLauncher.launch("image/*")
+                    },
+                )
+            }
+            findViewById<MaterialButton>(R.id.btnManageBranchMedia)?.setOnClickListener {
+                val b = existingBranch ?: return@setOnClickListener
+                com.leon.be_nobat.helpers.EntityMediaDialogHelper.show(
+                    activity = this@AdminBranchEditActivity,
+                    entityKind = com.leon.be_nobat.helpers.MediaEntityKind.BRANCH,
+                    entityId = b.id,
+                    title = b.name,
+                    initialAvatarUrl = b.avatarUrl,
+                    initialHeaderUrl = b.headerUrl,
+                    managementRepository = managementRepository,
+                    onPickImage = { aspect, cb ->
+                        pendingCropAspectRatio = aspect
+                        onImagePickedCallback = cb
+                        pickReceiptLauncher.launch("image/*")
+                    },
                 )
             }
             findViewById<com.google.android.material.button.MaterialButton>(R.id.btnShareBranch)?.setOnClickListener {

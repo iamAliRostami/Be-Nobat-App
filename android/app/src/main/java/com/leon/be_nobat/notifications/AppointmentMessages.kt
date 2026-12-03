@@ -33,7 +33,7 @@ object AppointmentMessages {
         append(listOf(business, branch).filter { it.isNotBlank() }.joinToString(" - "))
         if (services.isNotEmpty()) append("\nخدمات: ${services.joinToString("، ")}")
         append("\nزمان: ${date(startsAt, timeZoneId)}")
-        if (trackingCode.isNotBlank()) append("\nکد پیگیری: $trackingCode")
+        if (trackingCode.isNotBlank()) append("\nشناسه نوبت: $trackingCode")
     }
 
     fun body(a: Appointment) = body(a.status, a.businessName, a.branchName, a.serviceNames, a.startsAt, a.timeZoneId, a.trackingCode)
@@ -48,7 +48,7 @@ object AppointmentMessages {
         if (services.isNotEmpty()) append("\nخدمات: ${services.joinToString("، ")}")
         append("\nزمان: ${date(a.startsAt, a.timeZoneId)}")
         append("\nوضعیت: ${status(a.status)}")
-        if (a.trackingCode.isNotBlank()) append("\nکد پیگیری: ${a.trackingCode}")
+        if (a.trackingCode.isNotBlank()) append("\nشناسه نوبت: ${a.trackingCode}")
     }
 
     fun phone(value: String?): String? {

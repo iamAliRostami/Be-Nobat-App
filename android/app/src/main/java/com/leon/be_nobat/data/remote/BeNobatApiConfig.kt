@@ -2,13 +2,18 @@ package com.leon.be_nobat.data.remote
 
 import android.os.Build
 import com.leon.be_nobat.BuildConfig
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.net.URI
 
 /**
  * Configuration for the BeNobat REST API (.NET backend at the api v1 base path).
  *
- * Automatically maps loopback hosts (127.0.0.1 / localhost) to 10.0.2.2 when
- * running on an Android emulator so networking works seamlessly with or without
- * adb reverse.
+ * When running on an Android emulator with a loopback backend URL (`127.0.0.1` or
+ * `localhost`), prefers direct loopback if `adb reverse` is active and reachable,
+ * otherwise maps loopback hosts to `10.0.2.2`.
  */
 object BeNobatApiConfig {
 
@@ -27,8 +32,28 @@ object BeNobatApiConfig {
         (Build.BRAND.startsWith("generic") && Build.DEVICE.startsWith("generic"))
     }
 
+    private val useEmulatorHostAlias: Boolean by lazy {
+        if (!isEmulator) return@lazy false
+        val uri = runCatching { URI(BuildConfig.API_BASE_URL.trim()) }.getOrNull() ?: return@lazy true
+        val host = uri.host?.lowercase()
+        if (host != "127.0.0.1" && host != "localhost") return@lazy true
+        val port = if (uri.port > 0) uri.port else if (uri.scheme.equals("https", ignoreCase = true)) 443 else 80
+        !isLoopbackReachable(port)
+    }
+
+    private fun isLoopbackReachable(port: Int, timeoutMs: Int = 350): Boolean {
+        return runCatching {
+            runBlocking(Dispatchers.IO) {
+                Socket().use { socket ->
+                    socket.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+                }
+                true
+            }
+        }.getOrDefault(false)
+    }
+
     private fun normalizeLoopback(url: String): String {
-        return if (isEmulator) {
+        return if (useEmulatorHostAlias) {
             url.replace("://127.0.0.1", "://10.0.2.2")
                .replace("://localhost", "://10.0.2.2")
         } else url

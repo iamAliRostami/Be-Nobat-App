@@ -30,7 +30,13 @@ import com.leon.be_nobat.domain.model.ManagementBranch
 import com.leon.be_nobat.domain.model.ManagementBusiness
 import com.leon.be_nobat.domain.model.ManagementBusinessInput
 import com.leon.be_nobat.domain.model.WeeklyHours
+import com.leon.be_nobat.domain.model.BusinessRenewInput
+import com.leon.be_nobat.domain.repository.BusinessRepository
 import com.leon.be_nobat.domain.repository.ManagementRepository
+import com.leon.be_nobat.helpers.EntityMediaDialogHelper
+import com.leon.be_nobat.helpers.JalaliDateHelper
+import com.leon.be_nobat.helpers.MediaEntityKind
+import com.leon.be_nobat.helpers.PersianUtils
 import com.leon.be_nobat.helpers.BaseActivity
 import com.leon.be_nobat.helpers.CancellationNoticeEditor
 import com.leon.be_nobat.helpers.DeepLinkHelper
@@ -44,6 +50,7 @@ class AdminBusinessEditActivity : BaseActivity() {
     override val applyBottomInsetsOnRoot: Boolean = true
 
     private val managementRepository: ManagementRepository by inject()
+    private val businessRepository: BusinessRepository by inject()
     private val tokenManager: TokenManager by inject()
 
     private val initialBusinessId: String?
@@ -61,8 +68,16 @@ class AdminBusinessEditActivity : BaseActivity() {
     private lateinit var spinnerSelectBusiness: Spinner
     private lateinit var ivLogoPreview: ImageView
     private lateinit var ivCoverPreview: ImageView
+    private lateinit var cardBusinessPlan: View
+    private lateinit var tvBusinessPlanTitle: android.widget.TextView
+    private lateinit var tvBusinessPlanBadge: android.widget.TextView
+    private lateinit var tvBusinessPlanMeta: android.widget.TextView
+    private lateinit var btnRenewBusinessPlan: MaterialButton
     private lateinit var btnChangeLogo: MaterialButton
+    private lateinit var btnRemoveLogo: MaterialButton
     private lateinit var btnChangeCover: MaterialButton
+    private lateinit var btnRemoveCover: MaterialButton
+    private lateinit var btnManageBusinessGallery: MaterialButton
 
     private lateinit var tilBusinessName: TextInputLayout
     private lateinit var etBusinessName: TextInputEditText
@@ -116,11 +131,23 @@ class AdminBusinessEditActivity : BaseActivity() {
 
     private var currentAvatarViewerSource: String? = null
     private var currentCoverViewerSource: String? = null
+    private var onImagePickedCallback: ((Uri) -> Unit)? = null
+    private var pendingCropAspectRatio: Float = 0f
+
+    private val cropGenericLauncher = registerForActivityResult(ImageCropContract()) { croppedUri: Uri? ->
+        if (croppedUri != null) onImagePickedCallback?.invoke(croppedUri)
+    }
+
+    private val pickGenericLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            cropGenericLauncher.launch(ImageCropRequest(uri, aspectRatio = pendingCropAspectRatio))
+        }
+    }
 
     private val cropAvatarLauncher = registerForActivityResult(ImageCropContract()) { croppedUri: Uri? ->
         croppedUri ?: return@registerForActivityResult
         currentAvatarViewerSource = croppedUri.toString()
-        processImage(croppedUri) { base64, bmp -> selectedAvatarBase64 = base64; ivLogoPreview.setImageBitmap(bmp) }
+        processImage(croppedUri) { base64, bmp -> selectedAvatarBase64 = base64; ivLogoPreview.setImageBitmap(bmp); btnRemoveLogo.isVisible = true }
         /*
         // selectedAvatarBase64 handled in cropAvatarLauncher
         if (false) { // placeholder removed
@@ -130,7 +157,7 @@ class AdminBusinessEditActivity : BaseActivity() {
     private val cropCoverLauncher = registerForActivityResult(ImageCropContract()) { croppedUri: Uri? ->
         croppedUri ?: return@registerForActivityResult
         currentCoverViewerSource = croppedUri.toString()
-        processImage(croppedUri) { base64, bmp -> selectedHeaderBase64 = base64; ivCoverPreview.setImageBitmap(bmp) }
+        processImage(croppedUri) { base64, bmp -> selectedHeaderBase64 = base64; ivCoverPreview.setImageBitmap(bmp); btnRemoveCover.isVisible = true }
         /*
         // selectedHeaderBase64 handled in cropCoverLauncher
         if (false) { // placeholder removed
@@ -182,8 +209,16 @@ class AdminBusinessEditActivity : BaseActivity() {
 
         ivLogoPreview = findViewById(R.id.ivLogoPreview)
         ivCoverPreview = findViewById(R.id.ivCoverPreview)
+        cardBusinessPlan = findViewById(R.id.cardBusinessPlan)
+        tvBusinessPlanTitle = findViewById(R.id.tvBusinessPlanTitle)
+        tvBusinessPlanBadge = findViewById(R.id.tvBusinessPlanBadge)
+        tvBusinessPlanMeta = findViewById(R.id.tvBusinessPlanMeta)
+        btnRenewBusinessPlan = findViewById(R.id.btnRenewBusinessPlan)
         btnChangeLogo = findViewById(R.id.btnChangeLogo)
+        btnRemoveLogo = findViewById(R.id.btnRemoveLogo)
         btnChangeCover = findViewById(R.id.btnChangeCover)
+        btnRemoveCover = findViewById(R.id.btnRemoveCover)
+        btnManageBusinessGallery = findViewById(R.id.btnManageBusinessGallery)
 
         tilBusinessName = findViewById(R.id.tilBusinessName)
         etBusinessName = findViewById(R.id.etBusinessName)
@@ -229,7 +264,40 @@ class AdminBusinessEditActivity : BaseActivity() {
         loadingProgress = findViewById(R.id.loadingProgress)
 
         btnChangeLogo.setOnClickListener { pickAvatarLauncher.launch("image/*") }
+        btnRemoveLogo.setOnClickListener {
+            selectedAvatarBase64 = ""
+            currentAvatarViewerSource = null
+            ivLogoPreview.setImageResource(R.drawable.ic_person)
+            btnRemoveLogo.isVisible = false
+        }
         btnChangeCover.setOnClickListener { pickCoverLauncher.launch("image/*") }
+        btnRemoveCover.setOnClickListener {
+            selectedHeaderBase64 = ""
+            currentCoverViewerSource = null
+            ivCoverPreview.setImageResource(R.drawable.ic_empty_box)
+            btnRemoveCover.isVisible = false
+        }
+        btnManageBusinessGallery.setOnClickListener {
+            val biz = existingBusiness ?: return@setOnClickListener
+            EntityMediaDialogHelper.show(
+                activity = this,
+                entityKind = MediaEntityKind.BUSINESS,
+                entityId = biz.id,
+                title = biz.name,
+                initialAvatarUrl = biz.avatarUrl,
+                initialHeaderUrl = biz.headerUrl,
+                managementRepository = managementRepository,
+                onPickImage = { aspect, cb ->
+                    pendingCropAspectRatio = aspect
+                    onImagePickedCallback = cb
+                    pickGenericLauncher.launch("image/*")
+                },
+                onChanged = { editingBusinessId?.let { loadBusinessDetails(it) } },
+            )
+        }
+        btnRenewBusinessPlan.setOnClickListener {
+            existingBusiness?.let { openRenewPlanDialog(it) }
+        }
         ivLogoPreview.setOnClickListener { currentAvatarViewerSource?.let { ImageViewerActivity.open(this, it, "لوگوی کسب‌وکار") } }
         ivCoverPreview.setOnClickListener { currentCoverViewerSource?.let { ImageViewerActivity.open(this, it, "تصویر کاور کسب‌وکار") } }
 
@@ -297,6 +365,16 @@ class AdminBusinessEditActivity : BaseActivity() {
     private fun loadTargetBusiness() {
         lifecycleScope.launch {
             loadingProgress.isVisible = true
+            val dynCats = businessRepository.getCategories().getOrNull()?.items.orEmpty()
+                .filter { it.kind.equals("Business", ignoreCase = true) }
+                .map { it.name }
+                .filter { it.isNotBlank() }
+                .distinct()
+            if (dynCats.isNotEmpty()) {
+                categoryOptions.clear()
+                categoryOptions.addAll(dynCats)
+                setupSpinners()
+            }
             val listRes = managementRepository.listBusinesses(pageSize = 100).getOrNull()?.items.orEmpty()
             managedBusinesses = listRes
 
@@ -362,6 +440,9 @@ class AdminBusinessEditActivity : BaseActivity() {
                 etBusinessDescription.setText(business.description)
                 switchRequiresApproval.isChecked = business.requiresApproval
 
+                // Plan status banner
+                renderPlanBanner(business)
+
                 // Avatar preview
                 val resolvedAvatar = BeNobatApiConfig.resolveMediaUrl(business.avatarUrl)
                 currentAvatarViewerSource = resolvedAvatar
@@ -370,8 +451,10 @@ class AdminBusinessEditActivity : BaseActivity() {
                         crossfade(true)
                         error(R.drawable.ic_person)
                     }
+                    btnRemoveLogo.isVisible = true
                 } else {
                     ivLogoPreview.setImageResource(R.drawable.ic_person)
+                    btnRemoveLogo.isVisible = false
                 }
 
                 // Cover preview
@@ -382,8 +465,10 @@ class AdminBusinessEditActivity : BaseActivity() {
                         crossfade(true)
                         error(R.drawable.ic_empty_box)
                     }
+                    btnRemoveCover.isVisible = true
                 } else {
                     ivCoverPreview.setImageResource(R.drawable.ic_empty_box)
+                    btnRemoveCover.isVisible = false
                 }
 
                 // Deposit settings
@@ -562,6 +647,185 @@ class AdminBusinessEditActivity : BaseActivity() {
                 loadingProgress.isVisible = false
                 showFeedback(mapErrorMessage(err.message), isError = true)
             }
+        }
+    }
+
+    private fun formatPlanTitle(planType: String?): String = when (planType) {
+        "Trial7Days" -> "تست رایگان (۷ روز)"
+        "Quarterly" -> "۳ ماهه"
+        "SemiAnnual" -> "۶ ماهه"
+        "Annual" -> "۱ ساله"
+        else -> "تعرفه پایه"
+    }
+
+    private suspend fun renderPlanBanner(business: ManagementBusiness) {
+        cardBusinessPlan.isVisible = true
+        tvBusinessPlanTitle.text = "وضعیت اشتراک: ${formatPlanTitle(business.planType)}"
+        val daysLeft = business.daysUntilPlanExpiration
+        val isExpired = business.isPlanExpired
+        val isWarning = !isExpired && daysLeft != null && daysLeft <= 7
+        tvBusinessPlanBadge.text = when {
+            isExpired -> "منقضی شده"
+            daysLeft == null -> "فعال"
+            isWarning -> "رو به پایان (${PersianUtils.toPersianDigits(daysLeft)} روز)"
+            else -> "فعال (${PersianUtils.toPersianDigits(daysLeft)} روز)"
+        }
+        tvBusinessPlanBadge.setTextColor(
+            getColor(
+                when {
+                    isExpired -> R.color.colorError
+                    isWarning -> R.color.colorWarning
+                    else -> R.color.colorSuccess
+                }
+            )
+        )
+        val metaParts = mutableListOf<String>()
+        business.planStartedAt?.takeIf { it.isNotBlank() }?.let {
+            metaParts.add("شروع: ${JalaliDateHelper.formatIsoToJalaliDisplay(it)}")
+        }
+        business.planExpiresAt?.takeIf { it.isNotBlank() }?.let {
+            metaParts.add("پایان: ${JalaliDateHelper.formatIsoToJalaliDisplay(it)}")
+        }
+        val branchCount = if (business.activeBranchesCount > 0) business.activeBranchesCount else 1
+        metaParts.add("شعب فعال: ${PersianUtils.toPersianDigits(branchCount)} شعبه")
+        tvBusinessPlanMeta.text = metaParts.joinToString("  •  ")
+        val isPlatform = tokenManager.currentManagementContext()?.isPlatformAdmin == true
+        val suspended = !isPlatform && isExpired
+        btnSave.isEnabled = !suspended
+        btnChangeLogo.isEnabled = !suspended
+        btnRemoveLogo.isEnabled = !suspended
+        btnChangeCover.isEnabled = !suspended
+        btnRemoveCover.isEnabled = !suspended
+        btnManageBusinessGallery.isEnabled = !suspended
+        btnRenewBusinessPlan.isEnabled = true
+        if (suspended) {
+            showFeedback("اشتراک این کسب‌وکار منقضی شده است؛ تا زمان تمدید یا ارتقای پلن، سایر امکانات در حالت تعلیق است.", isError = true)
+        }
+    }
+
+    private fun openRenewPlanDialog(business: ManagementBusiness) {
+        lifecycleScope.launch {
+            val pricing = managementRepository.getPlatformPricing().getOrElse {
+                showFeedback(it.message ?: "خطا در دریافت تعرفه‌ها", isError = true)
+                return@launch
+            }
+            val dp = resources.displayMetrics.density
+            val pad = (16 * dp).toInt()
+            val activeBranches = if (business.activeBranchesCount > 0) business.activeBranchesCount else 1
+            val plans = listOf(
+                Triple("Monthly", "۱ ماهه (عادی)", 1),
+                Triple("Quarterly", "۳ ماهه (${pricing.discountPercent3Months}٪ تخفیف)", 3),
+                Triple("SemiAnnual", "۶ ماهه (${pricing.discountPercent6Months}٪ تخفیف)", 6),
+                Triple("Annual", "۱ ساله (${pricing.discountPercent12Months}٪ تخفیف)", 12),
+            )
+            var selectedIdx = 1
+            var receiptBase64: String? = null
+
+            val root = android.widget.LinearLayout(this@AdminBusinessEditActivity).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(pad, (10 * dp).toInt(), pad, 0)
+            }
+            val spPlan = Spinner(this@AdminBusinessEditActivity).apply {
+                adapter = ArrayAdapter(
+                    this@AdminBusinessEditActivity,
+                    android.R.layout.simple_spinner_item,
+                    plans.map { it.second },
+                ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
+                setSelection(selectedIdx)
+            }
+            val tvCost = android.widget.TextView(this@AdminBusinessEditActivity).apply {
+                setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt())
+                textSize = 13f
+            }
+            val tvBank = android.widget.TextView(this@AdminBusinessEditActivity).apply {
+                text = buildString {
+                    if (!pricing.cardNumber.isNullOrBlank()) append("شماره کارت: ${pricing.cardNumber}")
+                    if (!pricing.accountHolder.isNullOrBlank()) append(" (${pricing.accountHolder})")
+                    if (!pricing.iban.isNullOrBlank()) append("\nشبا: ${pricing.iban}")
+                }.ifBlank { "اطلاعات حساب بانکی در تنظیمات سامانه ثبت نشده است." }
+                textSize = 12f
+                setPadding(0, 0, 0, (8 * dp).toInt())
+            }
+            val tilTracking = TextInputLayout(this@AdminBusinessEditActivity).apply { hint = "کد پیگیری تراکنش (اختیاری)" }
+            val etTracking = TextInputEditText(this@AdminBusinessEditActivity)
+            tilTracking.addView(etTracking)
+
+            val btnPickReceipt = MaterialButton(this@AdminBusinessEditActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "انتخاب تصویر فیش واریزی *"
+                layoutParams = android.widget.LinearLayout.LayoutParams(
+                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = (8 * dp).toInt() }
+            }
+
+            fun updateCost() {
+                val (_, _, months) = plans[selectedIdx]
+                val discount = when (months) {
+                    3 -> pricing.discountPercent3Months
+                    6 -> pricing.discountPercent6Months
+                    12 -> pricing.discountPercent12Months
+                    else -> 0
+                }
+                val monthly = pricing.baseBusinessPrice + (activeBranches - 1).coerceAtLeast(0) * pricing.extraBranchPrice
+                val total = (monthly * months * (100 - discount) / 100.0).toLong()
+                tvCost.text = "مبلغ قابل پرداخت ($activeBranches شعبه): ${PersianUtils.toPersianDigits(String.format("%,d", total))} تومان"
+            }
+            updateCost()
+            spPlan.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
+                    selectedIdx = pos
+                    updateCost()
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) {}
+            }
+            btnPickReceipt.setOnClickListener {
+                pendingCropAspectRatio = 0f
+                onImagePickedCallback = { uri ->
+                    lifecycleScope.launch {
+                        processImage(uri) { b64, _ ->
+                            receiptBase64 = b64
+                            btnPickReceipt.text = "✓ فیش انتخاب شد (تغییر)"
+                        }
+                    }
+                }
+                pickGenericLauncher.launch("image/*")
+            }
+
+            root.addView(spPlan)
+            root.addView(tvCost)
+            root.addView(tvBank)
+            root.addView(tilTracking)
+            root.addView(btnPickReceipt)
+
+            com.google.android.material.dialog.MaterialAlertDialogBuilder(this@AdminBusinessEditActivity)
+                .setTitle("تمدید یا ارتقای پلن")
+                .setView(root)
+                .setPositiveButton("ارسال درخواست") { _, _ ->
+                    val b64 = receiptBase64
+                    if (b64.isNullOrBlank()) {
+                        showFeedback("لطفاً تصویر فیش واریزی را انتخاب کنید.", isError = true)
+                        return@setPositiveButton
+                    }
+                    val (planKey, _, months) = plans[selectedIdx]
+                    lifecycleScope.launch {
+                        managementRepository.renewBusinessPlan(
+                            business.id,
+                            BusinessRenewInput(
+                                planType = planKey,
+                                planDurationMonths = months,
+                                trackingCode = etTracking.text?.toString()?.trim(),
+                                contentType = "image/jpeg",
+                                dataBase64 = b64,
+                            ),
+                        ).onSuccess {
+                            showFeedback("درخواست تمدید پلن با موفقیت ثبت شد.")
+                        }.onFailure {
+                            showFeedback(it.message ?: "خطا در ثبت درخواست تمدید", isError = true)
+                        }
+                    }
+                }
+                .setNegativeButton(android.R.string.cancel, null)
+                .show()
         }
     }
 

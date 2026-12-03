@@ -94,6 +94,12 @@ else
     }
 
     <EditForm Model="Form" FormName="business-edit" OnValidSubmit="SaveBusiness" class="admin-panel admin-business-form" style="max-width:850px;">
+        @if (IsCurrentBusinessSuspended)
+        {
+            <div class="auth-error" role="alert" style="margin-bottom:16px;">
+                اشتراک این کسب‌وکار منقضی شده است؛ تا زمان تمدید یا ارتقای پلن، ویرایش مشخصات و سایر امکانات در حالت تعلیق است.
+            </div>
+        }
         <!-- بخش ۱: تصاویر و هویت بصری -->
         <fieldset class="form-section" style="border:none; padding:0; margin-bottom:24px;">
             <legend style="font-size:15px; font-weight:700; color:var(--primary); margin-bottom:14px; display:flex; align-items:center; gap:8px;">
@@ -113,10 +119,16 @@ else
                             <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="#8a9794" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z"/><path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2"/><path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2"/><path d="M10 6h4"/><path d="M10 10h4"/><path d="M10 14h4"/><path d="M10 18h4"/></svg>
                         }
                     </div>
-                    <label class="action-secondary" style="cursor:pointer; display:inline-flex; align-items:center; gap:6px; font-size:12px;">
-                        <span>تغییر لوگو</span>
-                        <InputFile OnChange="UploadAvatar" accept="image/png,image/jpeg,image/webp" style="display:none;" />
-                    </label>
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center;">
+                        <label class="action-secondary" style="cursor:pointer; display:inline-flex; align-items:center; gap:6px; font-size:12px;">
+                            <span>تغییر لوگو</span>
+                            <InputFile OnChange="UploadAvatar" accept="image/png,image/jpeg,image/webp" style="display:none;" />
+                        </label>
+                        @if (!string.IsNullOrEmpty(AvatarUrl))
+                        {
+                            <button type="button" class="action-danger" style="font-size:12px;" @onclick="RemoveAvatar">حذف لوگو</button>
+                        }
+                    </div>
                     <small style="color:var(--text-muted); font-size:11px;">فرمت‌های مجاز: JPG, PNG, WEBP (حداکثر ۵ مگابایت)</small>
                 </div>
 
@@ -133,12 +145,25 @@ else
                             <span style="font-size:12px; color:#8a9794;">بدون تصویر کاور</span>
                         }
                     </div>
-                    <label class="action-secondary" style="cursor:pointer; display:inline-flex; align-items:center; gap:6px; font-size:12px;">
-                        <span>تغییر کاور</span>
-                        <InputFile OnChange="UploadHeader" accept="image/png,image/jpeg,image/webp" style="display:none;" />
-                    </label>
+                    <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:center;">
+                        <label class="action-secondary" style="cursor:pointer; display:inline-flex; align-items:center; gap:6px; font-size:12px;">
+                            <span>تغییر کاور</span>
+                            <InputFile OnChange="UploadHeader" accept="image/png,image/jpeg,image/webp" style="display:none;" />
+                        </label>
+                        @if (!string.IsNullOrEmpty(HeaderUrl))
+                        {
+                            <button type="button" class="action-danger" style="font-size:12px;" @onclick="RemoveHeader">حذف کاور</button>
+                        }
+                    </div>
                     <small style="color:var(--text-muted); font-size:11px;">فرمت‌های مجاز: JPG, PNG, WEBP (حداکثر ۵ مگابایت)</small>
                 </div>
+            </div>
+            <div style="margin-top:16px; border:1px solid var(--outline-soft); border-radius:12px; padding:16px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:12px;">
+                <div>
+                    <span style="font-size:13px; font-weight:600; display:block;">گالری تصاویر کسب‌وکار</span>
+                    <small style="color:var(--text-muted); font-size:11px;">@BusinessGalleryCount تصویر در گالری ثبت شده است.</small>
+                </div>
+                <button type="button" class="action-info" style="font-size:12px;" @onclick="() => ShowMediaModal = true">مدیریت تصاویر و گالری</button>
             </div>
         </fieldset>
 
@@ -353,11 +378,16 @@ else
         </fieldset>
 
         <div class="row-actions" style="display:flex; justify-content:flex-end; gap:10px; margin-top:24px;">
-            <button type="submit" class="primary-button" disabled="@Saving">
+            <button type="submit" class="primary-button" disabled="@(Saving || IsCurrentBusinessSuspended)">
                 @(Saving ? "در حال ذخیره..." : "ذخیره تغییرات")
             </button>
         </div>
     </EditForm>
+}
+
+@if (CurrentBusiness is not null)
+{
+    <EntityMediaModal @bind-Show="ShowMediaModal" EntityKind="business" EntityId="CurrentBusiness.Id" Title="@CurrentBusiness.Name" OnChanged="RefreshMediaStateAsync" />
 }
 
 @if (IsRenewModalOpen && CurrentBusiness is not null && PlatformPricing is not null)
@@ -694,6 +724,8 @@ html[data-theme="dark"] .admin-business-form .check-card small {
 
     private bool Loading = true;
     private bool Saving = false;
+    private bool IsPlatformAdmin = false;
+    private bool IsCurrentBusinessSuspended => !IsPlatformAdmin && CurrentBusiness is not null && CurrentBusiness.IsPlanExpired;
     private string? Error;
     private string? Message;
     private List<Business> ManagedBusinesses = [];
@@ -703,6 +735,8 @@ html[data-theme="dark"] .admin-business-form .check-card small {
     private List<string> CategoryOptions = [];
     private string? AvatarUrl;
     private string? HeaderUrl;
+    private bool ShowMediaModal;
+    private int BusinessGalleryCount;
 
     private int ActiveBranchesCount;
     private bool IsRenewModalOpen;
@@ -887,6 +921,7 @@ html[data-theme="dark"] .admin-business-form .check-card small {
 
     protected override async Task OnInitializedAsync()
     {
+        IsPlatformAdmin = await Access.IsPlatformAdminAsync();
         await LoadBusinesses();
     }
 
@@ -1000,6 +1035,54 @@ html[data-theme="dark"] .admin-business-form .check-card small {
 
         AvatarUrl = CurrentBusiness.AvatarData != null ? $"/media/business/{CurrentBusiness.Id}/avatar?t={DateTime.UtcNow.Ticks}" : null;
         HeaderUrl = CurrentBusiness.HeaderData != null ? $"/media/business/{CurrentBusiness.Id}/header?t={DateTime.UtcNow.Ticks}" : null;
+        await using var mediaDb = await DbFactory.CreateDbContextAsync();
+        BusinessGalleryCount = await mediaDb.BusinessGalleryItems.AsNoTracking().CountAsync(g => g.BusinessId == CurrentBusiness.Id);
+    }
+
+    private async Task RefreshMediaStateAsync()
+    {
+        if (CurrentBusiness is null) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var fresh = await db.Businesses.AsNoTracking().FirstOrDefaultAsync(x => x.Id == CurrentBusiness.Id);
+        if (fresh is not null)
+        {
+            CurrentBusiness = fresh;
+            AvatarUrl = fresh.AvatarData != null ? $"/media/business/{fresh.Id}/avatar?t={DateTime.UtcNow.Ticks}" : null;
+            HeaderUrl = fresh.HeaderData != null ? $"/media/business/{fresh.Id}/header?t={DateTime.UtcNow.Ticks}" : null;
+            BusinessGalleryCount = await db.BusinessGalleryItems.AsNoTracking().CountAsync(g => g.BusinessId == fresh.Id);
+        }
+    }
+
+    private async Task RemoveAvatar()
+    {
+        if (CurrentBusiness is null) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var b = await db.Businesses.FirstOrDefaultAsync(x => x.Id == CurrentBusiness.Id);
+        if (b != null)
+        {
+            b.AvatarData = null;
+            b.AvatarContentType = null;
+            b.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+            AvatarUrl = null;
+            Message = "لوگوی کسب‌وکار حذف شد.";
+        }
+    }
+
+    private async Task RemoveHeader()
+    {
+        if (CurrentBusiness is null) return;
+        await using var db = await DbFactory.CreateDbContextAsync();
+        var b = await db.Businesses.FirstOrDefaultAsync(x => x.Id == CurrentBusiness.Id);
+        if (b != null)
+        {
+            b.HeaderData = null;
+            b.HeaderContentType = null;
+            b.UpdatedAt = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync();
+            HeaderUrl = null;
+            Message = "تصویر کاور حذف شد.";
+        }
     }
 
     private async Task UploadAvatar(InputFileChangeEventArgs e)
@@ -1071,6 +1154,11 @@ html[data-theme="dark"] .admin-business-form .check-card small {
     private async Task SaveBusiness()
     {
         if (CurrentBusiness is null || Saving) return;
+        if (IsCurrentBusinessSuspended)
+        {
+            Error = "اشتراک این کسب‌وکار منقضی شده است؛ تا زمان تمدید یا ارتقای پلن، ویرایش مشخصات در حالت تعلیق است.";
+            return;
+        }
         Error = Message = null;
 
         var name = (Form.Name ?? "").Trim();

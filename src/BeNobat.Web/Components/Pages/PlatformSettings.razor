@@ -284,7 +284,7 @@
 
                 <div class="section-subtitle">
                     <span>📱</span>
-                    <span>دانلود اپلیکیشن و کافه بازار</span>
+                    <span>دانلود اپلیکیشن، کافه بازار و مایکت</span>
                 </div>
 
                 <div class="form-group">
@@ -292,6 +292,14 @@
                     <input class="form-control" dir="ltr" @bind="settings.CafeBazaarUrl" placeholder="https://cafebazaar.ir/app/com.leon.be_nobat" />
                     <small class="form-hint" style="color:var(--text-secondary,#64748b);font-size:0.8rem;margin-top:4px;display:block;">
                         این لینک در فوتر سایت، صفحه دانلود اپلیکیشن و دکمه‌های ارجاع به کافه بازار استفاده می‌شود.
+                    </small>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">لینک صفحه مایکت</label>
+                    <input class="form-control" dir="ltr" @bind="settings.MyketUrl" placeholder="https://myket.ir/app/com.leon.be_nobat" />
+                    <small class="form-hint" style="color:var(--text-secondary,#64748b);font-size:0.8rem;margin-top:4px;display:block;">
+                        این لینک در صفحه دانلود اپلیکیشن و دکمه‌های ارجاع به مایکت استفاده می‌شود.
                     </small>
                 </div>
 
@@ -639,6 +647,7 @@ html[data-theme="dark"] .admin-page .alert-danger {
             current.LinkedIn = settings.LinkedIn?.Trim() ?? "";
             current.Aparat = settings.Aparat?.Trim() ?? "";
             current.CafeBazaarUrl = settings.CafeBazaarUrl?.Trim() ?? "";
+            current.MyketUrl = settings.MyketUrl?.Trim() ?? "";
             current.DirectApkUrl = settings.DirectApkUrl?.Trim() ?? "";
 
             current.UpdatedAt = DateTimeOffset.UtcNow;

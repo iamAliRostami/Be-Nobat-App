@@ -45,8 +45,17 @@ else
             <div class="@(Step > 3 ? "done" : Step == 3 ? "active" : "")"><b>@(Step > 3 ? "✓" : "۳")</b><span>تأیید نهایی</span></div>
         </div>
         @if (ErrorMessage is not null) { <div class="auth-error" role="alert">@ErrorMessage</div> }
-
-        @if (Step == 1)
+        @if (IsSelectedPlanExpired)
+        {
+            <div class="auth-error" role="alert" style="margin: 12px 0;">
+                در حال حاضر امکان ثبت نوبت آنلاین برای این مجموعه فعال نیست. لطفاً در زمان دیگری مراجعه کنید یا با مجموعه تماس بگیرید.
+            </div>
+            @if (Business is not null && !Business.IsPlanExpired && Branches.Count > 1)
+            {
+                <div class="booking-filters" style="margin-top:12px;"><label>انتخاب شعبه دیگر<select @bind="SelectedBranchId" @bind:after="BranchChanged">@foreach (var branch in Branches) { <option value="@branch.Id" data-i18n-skip>@branch.Name</option> }</select></label></div>
+            }
+        }
+        else if (Step == 1)
         {
             <div class="booking-layout">
                 <section class="booking-panel">
@@ -295,6 +304,7 @@ else
     private List<Branch> Branches = [];
     private Guid SelectedBranchId;
     private Branch? SelectedBranch => Branches.FirstOrDefault(x => x.Id == SelectedBranchId);
+    private bool IsSelectedPlanExpired => Business is not null && (Business.IsPlanExpired || (SelectedBranch is not null && SelectedBranch.PlanExpiresAt.HasValue && SelectedBranch.PlanExpiresAt.Value < DateTimeOffset.UtcNow));
     private List<Service> Services = [];
     private List<BranchService> BranchServices = [];
     private HashSet<Guid> SelectedServiceIds = [];
@@ -448,7 +458,7 @@ else
         BranchServices = await db.BranchServices.AsNoTracking().Where(x => x.BranchId == SelectedBranchId).ToListAsync();
         var serviceIds = BranchServices.Select(x => x.ServiceId).ToList();
         // خدمت فقط بعد از تخصیص صریح به شعبه قابل رزرو است (خدمات غیرفعال با فیلتر سراسری حذف می‌شوند).
-        Services = await db.Services.AsNoTracking().Where(x => x.BusinessId == BusinessId && serviceIds.Contains(x.Id)).OrderBy(x => x.Name).ToListAsync();
+        Services = await db.Services.AsNoTracking().Where(x => x.BusinessId == BusinessId && serviceIds.Contains(x.Id)).OrderBy(x => x.SortOrder).ThenBy(x => x.Name).ToListAsync();
         SelectedServiceIds.RemoveWhere(id => Services.All(x => x.Id != id));
         await LoadEligibleResourcesAsync(db);
     }

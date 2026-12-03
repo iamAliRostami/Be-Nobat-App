@@ -122,7 +122,7 @@ public sealed record BranchDto(
     string? Telegram = null, string? Instagram = null, string? WhatsApp = null, string? Eitaa = null, string? Bale = null,
     string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null,
     string? Phone = null);
-public sealed record ServiceDto(Guid Id, Guid BusinessId, string Name, string Description, int DurationMinutes, decimal Price, string Currency);
+public sealed record ServiceDto(Guid Id, Guid BusinessId, string Name, string Description, int DurationMinutes, decimal Price, string Currency, int SortOrder = 0);
 public sealed record ProviderDto(Guid Id, Guid BranchId, string Name, string Kind, Guid? UserId, string? AvatarUrl = null, IReadOnlyList<GalleryItemDto>? Gallery = null);
 public sealed record PublicReviewDto(Guid Id, int Rating, string Comment, string? ManagerReply, string CustomerName, DateTimeOffset CreatedAt);
 public sealed record AppointmentDto(Guid Id, Guid BusinessId, string BusinessName, Guid BranchId, string BranchName, string TimeZoneId,

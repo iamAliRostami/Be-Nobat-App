@@ -131,13 +131,23 @@
             app:icon="@drawable/ic_shopping_bag"
             app:iconGravity="textStart" />
 
+        <!-- دکمه به‌روزرسانی از مایکت -->
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnUpdateMyket"
+            style="@style/Widget.Material3.Button"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:text="به‌روزرسانی از مایکت"
+            android:visibility="gone"
+            app:icon="@drawable/ic_shopping_bag"
+            app:iconGravity="textStart" />
+
         <!-- دکمه دانلود و نصب مستقیم -->
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btnUpdateDirect"
-            style="@style/Widget.Material3.Button.TonalButton"
+            style="@style/Widget.Material3.Button"
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:layout_marginTop="8dp"
             android:text="دانلود و نصب مستقیم"
             app:icon="@drawable/ic_download"
             app:iconGravity="textStart" />

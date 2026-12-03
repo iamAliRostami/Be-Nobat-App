@@ -343,6 +343,44 @@ class BeNobatApiClient(
     /** DELETE /admin/branches/{id}. */
     suspend fun adminDeleteBranch(id: String): Result<Unit> = delete("/admin/branches/$id")
 
+    /** POST /admin/businesses/{id}/renew. */
+    suspend inline fun <reified T> adminRenewBusiness(id: String, body: JsonObject): Result<T> =
+        post("/admin/businesses/$id/renew", body)
+
+    /** Business media endpoints */
+    suspend inline fun <reified T> adminUploadBusinessAvatar(id: String, body: JsonObject): Result<T> =
+        post("/admin/businesses/$id/avatar", body)
+    suspend inline fun <reified T> adminUploadBusinessHeader(id: String, body: JsonObject): Result<T> =
+        post("/admin/businesses/$id/header", body)
+    suspend inline fun <reified T> adminListBusinessGallery(id: String): Result<T> =
+        get("/admin/businesses/$id/gallery")
+    suspend inline fun <reified T> adminAddBusinessGallery(id: String, body: JsonObject): Result<T> =
+        post("/admin/businesses/$id/gallery", body)
+    suspend fun adminDeleteBusinessGallery(id: String): Result<Unit> =
+        delete("/admin/businesses/gallery/$id")
+
+    /** Branch media endpoints */
+    suspend inline fun <reified T> adminUploadBranchAvatar(id: String, body: JsonObject): Result<T> =
+        post("/admin/branches/$id/avatar", body)
+    suspend inline fun <reified T> adminUploadBranchHeader(id: String, body: JsonObject): Result<T> =
+        post("/admin/branches/$id/header", body)
+    suspend inline fun <reified T> adminListBranchGallery(id: String): Result<T> =
+        get("/admin/branches/$id/gallery")
+    suspend inline fun <reified T> adminAddBranchGallery(id: String, body: JsonObject): Result<T> =
+        post("/admin/branches/$id/gallery", body)
+    suspend fun adminDeleteBranchGallery(id: String): Result<Unit> =
+        delete("/admin/branches/gallery/$id")
+
+    /** Resource media endpoints */
+    suspend inline fun <reified T> adminUploadResourceAvatar(id: String, body: JsonObject): Result<T> =
+        post("/admin/resources/$id/avatar", body)
+    suspend inline fun <reified T> adminListResourceGallery(id: String): Result<T> =
+        get("/admin/resources/$id/gallery")
+    suspend inline fun <reified T> adminAddResourceGallery(id: String, body: JsonObject): Result<T> =
+        post("/admin/resources/$id/gallery", body)
+    suspend fun adminDeleteResourceGallery(id: String): Result<Unit> =
+        delete("/admin/resources/gallery/$id")
+
     /** POST /admin/branches/{id}/receipt - uploads payment receipt for branch. */
     suspend inline fun <reified T> adminUploadBranchReceipt(id: String, body: JsonObject): Result<T> =
         post("/admin/branches/$id/receipt", body)
@@ -847,9 +885,13 @@ class BeNobatApiClient(
         }
 
     /** بررسی نسخه اپلیکیشن و دریافت اطلاعات آخرین به‌روزرسانی */
-    suspend fun checkAppUpdate(versionCode: Int): Result<com.leon.be_nobat.domain.model.AppUpdateInfo> =
+    suspend fun checkAppUpdate(
+        versionCode: Int,
+        channel: String = com.leon.be_nobat.BuildConfig.STORE_CHANNEL,
+    ): Result<com.leon.be_nobat.domain.model.AppUpdateInfo> =
         get("/app/check-update") {
             parameter("versionCode", versionCode)
+            parameter("channel", channel)
         }
 }
 

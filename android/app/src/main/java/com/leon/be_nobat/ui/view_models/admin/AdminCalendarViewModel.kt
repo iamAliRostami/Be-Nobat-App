@@ -66,6 +66,7 @@ class AdminCalendarViewModel(
     private val listAppointments: AdminListAppointmentsUseCase,
     private val setStatus: AdminSetAppointmentStatusUseCase,
     private val managementRepo: com.leon.be_nobat.domain.repository.ManagementRepository? = null,
+    private val authRepo: com.leon.be_nobat.domain.repository.AuthRepository? = null,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AdminCalendarUiState(loading = true))
@@ -79,6 +80,40 @@ class AdminCalendarViewModel(
 
     private var loadJob: Job? = null
     private var isInitialized = false
+    private var cachedUserId: String? = null
+
+    private suspend fun currentUserId(): String? {
+        cachedUserId?.let { return it }
+        val id = authRepo?.cachedSession?.user?.id
+            ?: authRepo?.getMe()?.getOrNull()?.id
+        if (!id.isNullOrBlank()) cachedUserId = id
+        return id
+    }
+
+    private fun pickDefaultBranch(
+        branches: List<ManagementBranch>,
+        resources: List<ManagementResource>,
+        businessId: String?,
+        userId: String?,
+    ): ManagementBranch? {
+        val candidates = branches.filter { businessId == null || it.businessId == businessId }
+        if (!userId.isNullOrBlank()) {
+            candidates.firstOrNull { b -> resources.any { r -> r.branchId == b.id && r.userId == userId } }?.let { return it }
+        }
+        return candidates.firstOrNull()
+    }
+
+    private fun pickDefaultResource(
+        resources: List<ManagementResource>,
+        branchId: String?,
+        userId: String?,
+    ): ManagementResource? {
+        val candidates = resources.filter { branchId == null || it.branchId == branchId }
+        if (!userId.isNullOrBlank()) {
+            candidates.firstOrNull { it.userId == userId }?.let { return it }
+        }
+        return candidates.firstOrNull()
+    }
 
     fun initFilters(initialStatus: String?, initialDate: String?, customerId: String? = null, customerName: String? = null) {
         val hasCustomer = !customerId.isNullOrBlank()
@@ -108,11 +143,12 @@ class AdminCalendarViewModel(
             val resources = if (s.resources.isNotEmpty()) s.resources
             else managementRepo?.listResources(pageSize = 200)?.getOrNull()?.items.orEmpty().sortedBy { it.name }
 
+            val userId = currentUserId()
             val effBiz = businesses.firstOrNull { it.id == s.selectedBusinessId } ?: businesses.firstOrNull()
             val effBranch = branches.firstOrNull { it.id == s.selectedBranchId && (effBiz == null || it.businessId == effBiz.id) }
-                ?: branches.firstOrNull { effBiz == null || it.businessId == effBiz.id }
+                ?: pickDefaultBranch(branches, resources, effBiz?.id, userId)
             val effRes = resources.firstOrNull { it.id == s.selectedResourceId && (effBranch == null || it.branchId == effBranch.id) }
-                ?: resources.firstOrNull { effBranch == null || it.branchId == effBranch.id }
+                ?: pickDefaultResource(resources, effBranch?.id, userId)
 
             listAppointments(
                 businessId = effBiz?.id,
@@ -199,10 +235,11 @@ class AdminCalendarViewModel(
     fun setBusinessFilter(id: String?) {
         val s = _state.value
         val biz = s.businesses.firstOrNull { it.id == id } ?: return
+        val userId = cachedUserId ?: authRepo?.cachedSession?.user?.id
         val nextBranch = s.branches.firstOrNull { it.id == s.selectedBranchId && it.businessId == biz.id }
-            ?: s.branches.firstOrNull { it.businessId == biz.id }
+            ?: pickDefaultBranch(s.branches, s.resources, biz.id, userId)
         val nextRes = s.resources.firstOrNull { it.id == s.selectedResourceId && (nextBranch == null || it.branchId == nextBranch.id) }
-            ?: s.resources.firstOrNull { nextBranch == null || it.branchId == nextBranch.id }
+            ?: pickDefaultResource(s.resources, nextBranch?.id, userId)
         _state.value = s.copy(
             selectedBusinessId = biz.id,
             selectedBusinessName = biz.name,
@@ -217,8 +254,9 @@ class AdminCalendarViewModel(
     fun setBranchFilter(id: String?) {
         val s = _state.value
         val branch = s.branches.firstOrNull { it.id == id } ?: return
+        val userId = cachedUserId ?: authRepo?.cachedSession?.user?.id
         val nextRes = s.resources.firstOrNull { it.id == s.selectedResourceId && it.branchId == branch.id }
-            ?: s.resources.firstOrNull { it.branchId == branch.id }
+            ?: pickDefaultResource(s.resources, branch.id, userId)
         _state.value = s.copy(
             selectedBranchId = branch.id,
             selectedBranchName = branch.name,

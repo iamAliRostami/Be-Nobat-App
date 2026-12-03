@@ -501,6 +501,18 @@ app.MapGet("/download/bazaar", async (AppDbContext db) =>
     return Results.Redirect(u);
 });
 app.MapGet("/download/direct", () => Results.Redirect("/api/v1/app/download-latest"));
+app.MapGet("/myket", async (AppDbContext db) =>
+{
+    var s = await db.GetPlatformPricingAsync();
+    var u = !string.IsNullOrWhiteSpace(s.MyketUrl) ? s.MyketUrl.Trim() : "https://myket.ir/app/com.leon.be_nobat";
+    return Results.Redirect(u);
+});
+app.MapGet("/download/myket", async (AppDbContext db) =>
+{
+    var s = await db.GetPlatformPricingAsync();
+    var u = !string.IsNullOrWhiteSpace(s.MyketUrl) ? s.MyketUrl.Trim() : "https://myket.ir/app/com.leon.be_nobat";
+    return Results.Redirect(u);
+});
 app.MapGroup("/api/v1").MapMobileAuthentication().MapPublicEndpoints().MapCustomerEndpoints().MapManagementEndpoints();
 app.MapFallback("/api/v1/{**path}", () => ApiResults.Error("not_found", "The requested API route was not found.", 404));
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();

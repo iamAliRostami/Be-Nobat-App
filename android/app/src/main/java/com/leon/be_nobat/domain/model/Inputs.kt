@@ -149,6 +149,7 @@ data class ManagementServiceInput(
     val branchId: String? = null,
     val resourceIds: List<String>? = null,
     val cancellationNoticeMinutes: Int? = null,
+    val sortOrder: Int = 0,
 )
 
 @Serializable
@@ -300,6 +301,7 @@ data class PlatformPricingInput(
     val linkedIn: String = "",
     val aparat: String = "",
     val cafeBazaarUrl: String = "",
+    val myketUrl: String = "",
     val directApkUrl: String = "",
 ) {
     val bankCardNumber: String get() = cardNumber
@@ -315,6 +317,20 @@ data class ReceiptUploadInput(
     val trackingCode: String? = null,
     val planType: String? = null,
     val planDurationMonths: Int? = null,
+)
+
+@Serializable
+data class ImageUploadInput(
+    val data: String = "",
+    val contentType: String = "image/jpeg",
+)
+
+@Serializable
+data class AddGalleryItemInput(
+    val imageBase64: String,
+    val contentType: String = "image/jpeg",
+    val caption: String? = null,
+    val sortOrder: Int = 0,
 )
 
 @Serializable

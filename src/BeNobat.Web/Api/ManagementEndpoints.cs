@@ -391,7 +391,13 @@ public static class ManagementEndpoints
             x.LinkedIn,
             x.Twitter,
             x.Aparat,
-            x.Website));
+            x.Website,
+            x.PlanType,
+            x.PlanStartedAt,
+            x.PlanExpiresAt,
+            x.DaysUntilPlanExpiration,
+            x.IsPlanExpired,
+            x.Branches.Count(b => b.DeletedAt == null && b.IsActive)));
 
     private static ManagementBusinessDto BusinessDto(Business x) => new(
         x.Id,
@@ -419,7 +425,13 @@ public static class ManagementEndpoints
         x.LinkedIn,
         x.Twitter,
         x.Aparat,
-        x.Website);
+        x.Website,
+        x.PlanType,
+        x.PlanStartedAt,
+        x.PlanExpiresAt,
+        x.DaysUntilPlanExpiration,
+        x.IsPlanExpired,
+        x.Branches.Count(b => b.DeletedAt == null && b.IsActive));
 
     private static Task<IResult> ListBusinesses(ApiScope scope, CancellationToken ct, string? q = null, int page = 1, int pageSize = 25)
     {
@@ -1090,7 +1102,7 @@ public static class ManagementEndpoints
     private static IQueryable<ManagementServiceDto> ServiceDtos(IQueryable<Service> query, ApiScope scope) => query.Select(s =>
         new ManagementServiceDto(s.Id, s.BusinessId, s.CatalogItemId, s.Name, s.Description, s.DurationMinutes, s.Price, s.Currency,
             s.BranchServices.Where(bs => bs.DeletedAt == null && scope.Branches().Any(b => b.Id == bs.BranchId)).Select(bs => bs.BranchId).ToArray(),
-            s.ServiceResources.Where(sr => sr.DeletedAt == null && scope.Branches().Any(b => b.Id == sr.Resource.BranchId) && sr.Resource.DeletedAt == null).Select(sr => sr.ResourceId).ToArray(), s.DeletedAt == null, s.CancellationNoticeMinutes));
+            s.ServiceResources.Where(sr => sr.DeletedAt == null && scope.Branches().Any(b => b.Id == sr.Resource.BranchId) && sr.Resource.DeletedAt == null).Select(sr => sr.ResourceId).ToArray(), s.DeletedAt == null, s.CancellationNoticeMinutes, s.SortOrder));
 
     private static Task<IResult> ListServices(AppDbContext db, ApiScope scope, CancellationToken ct, Guid? businessId = null, Guid? branchId = null, string? q = null, bool includeInactive = false, int page = 1, int pageSize = 25)
     {
@@ -1098,7 +1110,7 @@ public static class ManagementEndpoints
         if (businessId is Guid business) query = query.Where(s => s.BusinessId == business);
         if (branchId is Guid branch) query = query.Where(s => s.BranchServices.Any(bs => bs.BranchId == branch && scope.Branches().Any(b => b.Id == branch)));
         if (!string.IsNullOrWhiteSpace(q)) query = query.Where(s => s.Name.Contains(q) || s.Description.Contains(q));
-        return Page(ServiceDtos(query.OrderBy(s => s.Name).ThenBy(s => s.Id), scope), page, pageSize, ct);
+        return Page(ServiceDtos(query.OrderBy(s => s.SortOrder).ThenBy(s => s.Name).ThenBy(s => s.Id), scope), page, pageSize, ct);
     }
 
     private static async Task<IResult> GetService(Guid id, AppDbContext db, ApiScope scope, CancellationToken ct)
@@ -1110,8 +1122,8 @@ public static class ManagementEndpoints
     private static async Task<IResult?> ValidateService(ManagementServiceInput input, Guid? id, AppDbContext db, ApiScope scope, CancellationToken ct)
     {
         if (!CancellationPolicy.IsValid(input.CancellationNoticeMinutes) || !Text(input.Name, 200, true) || !Text(input.Description, 5000) || input.DurationMinutes is < 5 or > 1440 ||
-            input.Price is < 0 or > 9999999999999999.99m || decimal.Round(input.Price, 2) != input.Price || !Regex.IsMatch(input.Currency ?? "", "^[A-Z]{3}$"))
-            return Invalid("Provide a name, duration from 5 to 1440, nonnegative price and a three-letter currency.");
+            input.Price is < 0 or > 9999999999999999.99m || decimal.Round(input.Price, 2) != input.Price || !Regex.IsMatch(input.Currency ?? "", "^[A-Z]{3}$") || input.SortOrder is < 0 or > 100000)
+            return Invalid("Provide a name, duration from 5 to 1440, nonnegative price, sort order from 0 to 100000 and a three-letter currency.");
         if (!await scope.CanManageBusiness(input.BusinessId)) return Missing();
         if (input.CatalogItemId is Guid catalog)
         {
@@ -1135,7 +1147,7 @@ public static class ManagementEndpoints
     private static void ApplyService(Service item, ManagementServiceInput input)
     {
         item.Name = Clean(input.Name); item.Description = Clean(input.Description); item.CatalogItemId = input.CatalogItemId;
-        item.CancellationNoticeMinutes = input.CancellationNoticeMinutes; item.DurationMinutes = input.DurationMinutes; item.Price = input.Price; item.Currency = input.Currency; item.UpdatedAt = DateTimeOffset.UtcNow;
+        item.CancellationNoticeMinutes = input.CancellationNoticeMinutes; item.DurationMinutes = input.DurationMinutes; item.Price = input.Price; item.Currency = input.Currency; item.SortOrder = input.SortOrder; item.UpdatedAt = DateTimeOffset.UtcNow;
     }
 
     private static async Task SetServiceAssignments(Service item, ManagementServiceInput input, AppDbContext db, CancellationToken ct)
@@ -1884,7 +1896,9 @@ public static class ManagementEndpoints
             p.BaseBusinessPrice, p.ExtraBranchPrice, p.CardNumber, p.Iban, p.AccountHolder, p.PaymentInstructions,
             p.Address, p.Latitude, p.Longitude, p.Phone, p.SupportPhone, p.Mobile, p.Email, p.InfoEmail,
             p.BankName, p.AccountNumber, p.WorkingHoursWeekdays, p.WorkingHoursThursdays, p.WorkingHoursHolidays,
-            p.Telegram, p.Instagram, p.Eitaa, p.Twitter, p.Bale, p.Rubika, p.WhatsApp, p.LinkedIn, p.Aparat
+            p.Telegram, p.Instagram, p.Eitaa, p.Twitter, p.Bale, p.Rubika, p.WhatsApp, p.LinkedIn, p.Aparat,
+            p.CafeBazaarUrl, p.MyketUrl, p.DirectApkUrl,
+            p.DiscountPercent3Months, p.DiscountPercent6Months, p.DiscountPercent12Months
         ));
     }
 
@@ -1921,13 +1935,21 @@ public static class ManagementEndpoints
         p.WhatsApp = input.WhatsApp?.Trim() ?? "";
         p.LinkedIn = input.LinkedIn?.Trim() ?? "";
         p.Aparat = input.Aparat?.Trim() ?? "";
+        p.CafeBazaarUrl = input.CafeBazaarUrl?.Trim() ?? "";
+        p.MyketUrl = input.MyketUrl?.Trim() ?? "";
+        p.DirectApkUrl = input.DirectApkUrl?.Trim() ?? "";
+        p.DiscountPercent3Months = Math.Clamp(input.DiscountPercent3Months, 0, 100);
+        p.DiscountPercent6Months = Math.Clamp(input.DiscountPercent6Months, 0, 100);
+        p.DiscountPercent12Months = Math.Clamp(input.DiscountPercent12Months, 0, 100);
         p.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
         return Results.Ok(new PlatformSettingsDto(
             p.BaseBusinessPrice, p.ExtraBranchPrice, p.CardNumber, p.Iban, p.AccountHolder, p.PaymentInstructions,
             p.Address, p.Latitude, p.Longitude, p.Phone, p.SupportPhone, p.Mobile, p.Email, p.InfoEmail,
             p.BankName, p.AccountNumber, p.WorkingHoursWeekdays, p.WorkingHoursThursdays, p.WorkingHoursHolidays,
-            p.Telegram, p.Instagram, p.Eitaa, p.Twitter, p.Bale, p.Rubika, p.WhatsApp, p.LinkedIn, p.Aparat
+            p.Telegram, p.Instagram, p.Eitaa, p.Twitter, p.Bale, p.Rubika, p.WhatsApp, p.LinkedIn, p.Aparat,
+            p.CafeBazaarUrl, p.MyketUrl, p.DirectApkUrl,
+            p.DiscountPercent3Months, p.DiscountPercent6Months, p.DiscountPercent12Months
         ));
     }
 
@@ -2816,7 +2838,8 @@ public sealed record ManagementBusinessDto(
     Guid? FirstBranchId = null, int CancellationNoticeMinutes = 120, string? AvatarUrl = null, string? HeaderUrl = null,
     int? DepositPercentage = null, string? DepositCardNumber = null, string? DepositIban = null, string? DepositAccountHolder = null,
     string? Telegram = null, string? Instagram = null, string? WhatsApp = null, string? Eitaa = null, string? Bale = null,
-    string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null);
+    string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null,
+    string? PlanType = null, DateTimeOffset? PlanStartedAt = null, DateTimeOffset? PlanExpiresAt = null, int? DaysUntilPlanExpiration = null, bool IsPlanExpired = false, int ActiveBranchesCount = 0);
 
 public sealed record ManagementBranchInput(
     Guid BusinessId, string Name, string Address = "", string TimeZoneId = "Asia/Tehran", int OpenHour = 8, int CloseHour = 20,
@@ -2848,8 +2871,8 @@ public sealed record ManagementPersonDto(Guid Id, string DisplayName, string? Em
 public sealed record ManagementTeamRoleInput(Guid BranchId, string Role);
 public sealed record ManagementTeamMemberInput(string Name, string? Email, string? Phone, Guid BranchId, string Role = AppRoles.Staff);
 public sealed record ManagementCustomerInput(string Name, string? Email, string? Phone);
-public sealed record ManagementServiceInput(Guid BusinessId, string Name, string Description = "", int DurationMinutes = 30, decimal Price = 0, string Currency = "IRR", Guid? CatalogItemId = null, Guid? BranchId = null, Guid[]? ResourceIds = null, int? CancellationNoticeMinutes = null);
-public sealed record ManagementServiceDto(Guid Id, Guid BusinessId, Guid? CatalogItemId, string Name, string Description, int DurationMinutes, decimal Price, string Currency, Guid[] BranchIds, Guid[] ResourceIds, bool Active, int? CancellationNoticeMinutes = null);
+public sealed record ManagementServiceInput(Guid BusinessId, string Name, string Description = "", int DurationMinutes = 30, decimal Price = 0, string Currency = "IRR", Guid? CatalogItemId = null, Guid? BranchId = null, Guid[]? ResourceIds = null, int? CancellationNoticeMinutes = null, int SortOrder = 0);
+public sealed record ManagementServiceDto(Guid Id, Guid BusinessId, Guid? CatalogItemId, string Name, string Description, int DurationMinutes, decimal Price, string Currency, Guid[] BranchIds, Guid[] ResourceIds, bool Active, int? CancellationNoticeMinutes = null, int SortOrder = 0);
 public sealed record ManagementBranchServiceInput(decimal? Price = null, int? CancellationNoticeMinutes = null);
 public sealed record ManagementBranchServiceDto(Guid Id, Guid BranchId, Guid ServiceId, decimal? Price, decimal EffectivePrice, string ServiceName, int? CancellationNoticeMinutes = null);
 public sealed record ManagementResourceServicesInput(Guid[] ServiceIds);
@@ -2903,7 +2926,13 @@ public sealed record PlatformPricingDto(
     string Rubika = "",
     string WhatsApp = "",
     string LinkedIn = "",
-    string Aparat = ""
+    string Aparat = "",
+    string CafeBazaarUrl = "",
+    string MyketUrl = "",
+    string DirectApkUrl = "",
+    int DiscountPercent3Months = 10,
+    int DiscountPercent6Months = 20,
+    int DiscountPercent12Months = 30
 );
 public sealed record PlatformPricingInput(decimal BaseBusinessPrice, decimal ExtraBranchPrice, string CardNumber, string Iban, string AccountHolder, string PaymentInstructions, string BankName = "", string AccountNumber = "");
 public sealed record PlatformSettingsDto(
@@ -2934,7 +2963,13 @@ public sealed record PlatformSettingsDto(
     string Rubika = "",
     string WhatsApp = "",
     string LinkedIn = "",
-    string Aparat = ""
+    string Aparat = "",
+    string CafeBazaarUrl = "",
+    string MyketUrl = "",
+    string DirectApkUrl = "",
+    int DiscountPercent3Months = 10,
+    int DiscountPercent6Months = 20,
+    int DiscountPercent12Months = 30
 );
 public sealed record PlatformSettingsInput(
     decimal BaseBusinessPrice,
@@ -2964,7 +2999,13 @@ public sealed record PlatformSettingsInput(
     string Rubika = "",
     string WhatsApp = "",
     string LinkedIn = "",
-    string Aparat = ""
+    string Aparat = "",
+    string CafeBazaarUrl = "",
+    string MyketUrl = "",
+    string DirectApkUrl = "",
+    int DiscountPercent3Months = 10,
+    int DiscountPercent6Months = 20,
+    int DiscountPercent12Months = 30
 );
 public sealed record RequestedBranchDto(string Name, string Address);
 public sealed record ReceiptUploadInput(string? TrackingCode, string ContentType, string? DataBase64 = null, string? ImageBase64 = null, string? PlanType = null, int? PlanDurationMonths = null)

@@ -35,6 +35,7 @@ object BranchResourcesDialogHelper {
         activity: ComponentActivity,
         branch: ManagementBranch,
         managementRepository: ManagementRepository,
+        onPickImage: ((aspectRatio: Float, onPicked: (android.net.Uri) -> Unit) -> Unit)? = null,
     ) {
         val dp = activity.resources.displayMetrics.density
         val pad = (16 * dp).toInt()
@@ -114,6 +115,7 @@ object BranchResourcesDialogHelper {
                                 branch = branch,
                                 resource = resource,
                                 managementRepository = managementRepository,
+                                onPickImage = onPickImage,
                                 onChanged = { reloadResources() },
                             ),
                         )
@@ -141,6 +143,7 @@ object BranchResourcesDialogHelper {
         branch: ManagementBranch,
         resource: ManagementResource,
         managementRepository: ManagementRepository,
+        onPickImage: ((aspectRatio: Float, onPicked: (android.net.Uri) -> Unit) -> Unit)?,
         onChanged: () -> Unit,
     ): View {
         val dp = activity.resources.displayMetrics.density
@@ -252,6 +255,29 @@ object BranchResourcesDialogHelper {
         }
 
         actions.addView(btnServices)
+        if (onPickImage != null) {
+            val btnMedia = MaterialButton(activity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+                text = "تصاویر"
+                textSize = 11f
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    marginEnd = (4 * dp).toInt()
+                }
+                setOnClickListener {
+                    EntityMediaDialogHelper.show(
+                        activity = activity,
+                        entityKind = MediaEntityKind.RESOURCE,
+                        entityId = resource.id,
+                        title = resource.name,
+                        initialAvatarUrl = resource.avatarUrl,
+                        initialHeaderUrl = null,
+                        managementRepository = managementRepository,
+                        onPickImage = onPickImage,
+                        onChanged = onChanged,
+                    )
+                }
+            }
+            actions.addView(btnMedia)
+        }
         actions.addView(btnToggle)
         actions.addView(btnDelete)
         inner.addView(actions)

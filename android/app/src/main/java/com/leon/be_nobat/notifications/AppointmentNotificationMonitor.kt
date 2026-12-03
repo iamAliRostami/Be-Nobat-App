@@ -107,7 +107,7 @@ class AppointmentNotificationMonitor(
         if (tokens.currentSession()?.accessToken != session.accessToken) return@withLock
         val previous = store.read(session.user.id)
         var next = previous.update(appointments, System.currentTimeMillis())
-        if (management != null && session.user.isStaff) {
+        if (management != null && session.user.isStaff && !session.user.isPlatformAdmin) {
             try {
                 val managed = mutableListOf<ManagementAppointment>()
                 var mPage = 1

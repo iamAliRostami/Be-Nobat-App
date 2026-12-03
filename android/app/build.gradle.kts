@@ -20,13 +20,13 @@ android {
         applicationId = "com.leon.be_nobat"
         minSdk = 24
         targetSdk = 37
-        versionCode = 6
-        versionName = "1.0.5"
+        versionCode = 7
+        versionName = "1.0.6"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Default backend URL. Override via -PbackendUrl=... or local.properties.
         val defaultBackendUrl = (project.findProperty("backendUrl") as? String)?.trimEnd('/')
-            ?: "https://benobat.ir"
+            ?: "https://benobat.chbkn.dev"
         buildConfigField("String", "API_BASE_URL", "\"$defaultBackendUrl/api/v1\"")
         buildConfigField("String", "MEDIA_BASE_URL", "\"$defaultBackendUrl\"")
         buildConfigField("String", "API_VERSION", "\"v1\"")
@@ -34,24 +34,43 @@ android {
 
     flavorDimensions += "version"
     productFlavors {
-        create("prod") {
-            dimension = "version"
-            buildConfigField("Boolean", "DEMO_MODE", "false")
-        }
         create("demo") {
             dimension = "version"
             applicationIdSuffix = ".demo"
             versionNameSuffix = "-demo"
             buildConfigField("Boolean", "DEMO_MODE", "true")
+            buildConfigField("String", "STORE_CHANNEL", "\"direct\"")
+        }
+        create("direct") {
+            dimension = "version"
+            buildConfigField("Boolean", "DEMO_MODE", "false")
+            buildConfigField("String", "STORE_CHANNEL", "\"direct\"")
+        }
+        create("bazaar") {
+            dimension = "version"
+            buildConfigField("Boolean", "DEMO_MODE", "false")
+            buildConfigField("String", "STORE_CHANNEL", "\"bazaar\"")
+        }
+        create("myket") {
+            dimension = "version"
+            buildConfigField("Boolean", "DEMO_MODE", "false")
+            buildConfigField("String", "STORE_CHANNEL", "\"myket\"")
         }
     }
 
     signingConfigs {
         create("release") {
-            keyAlias = localProperties.getProperty("release.keyAlias") ?: "ali_angel"
-            keyPassword = localProperties.getProperty("release.keyPassword") ?: "kaka019930"
-            storeFile = file(localProperties.getProperty("release.storeFile") ?: "D:/Keys/MyFourthKey.jks")
-            storePassword = localProperties.getProperty("release.storePassword") ?: "kaka019930"
+            val releaseStoreFile = localProperties.getProperty("release.storeFile")
+                ?: System.getenv("RELEASE_STORE_FILE")
+            if (!releaseStoreFile.isNullOrBlank()) {
+                storeFile = file(releaseStoreFile)
+                storePassword = localProperties.getProperty("release.storePassword")
+                    ?: System.getenv("RELEASE_STORE_PASSWORD")
+                keyAlias = localProperties.getProperty("release.keyAlias")
+                    ?: System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword = localProperties.getProperty("release.keyPassword")
+                    ?: System.getenv("RELEASE_KEY_PASSWORD")
+            }
         }
     }
 
@@ -68,7 +87,7 @@ android {
         release {
             val releaseBackendUrl = (project.findProperty("backendUrl") as? String)?.trimEnd('/')
                 ?: localProperties.getProperty("backendUrlRelease")?.trimEnd('/')
-                ?: "https://benobat.ir"
+                ?: "https://benobat.chbkn.dev"
 
             buildConfigField("String", "API_BASE_URL", "\"$releaseBackendUrl/api/v1\"")
             buildConfigField("String", "MEDIA_BASE_URL", "\"$releaseBackendUrl\"")
@@ -80,36 +99,6 @@ android {
                 "proguard-rules.pro"
             )
         }
-        create("releaseHuggingFace") {
-            initWith(getByName("release"))
-            matchingFallbacks += listOf("release")
-            val url = (project.findProperty("backendUrlHuggingFace") as? String)?.trimEnd('/')
-                ?: localProperties.getProperty("backendUrlHuggingFace")?.trimEnd('/')
-                ?: "https://benobat.hf.space"
-
-            buildConfigField("String", "API_BASE_URL", "\"$url/api/v1\"")
-            buildConfigField("String", "MEDIA_BASE_URL", "\"$url\"")
-        }
-        create("releaseLiara") {
-            initWith(getByName("release"))
-            matchingFallbacks += listOf("release")
-            val url = (project.findProperty("backendUrlLiara") as? String)?.trimEnd('/')
-                ?: localProperties.getProperty("backendUrlLiara")?.trimEnd('/')
-                ?: "https://benobat.liara.run"
-
-            buildConfigField("String", "API_BASE_URL", "\"$url/api/v1\"")
-            buildConfigField("String", "MEDIA_BASE_URL", "\"$url\"")
-        }
-        create("releaseChabokan") {
-            initWith(getByName("release"))
-            matchingFallbacks += listOf("release")
-            val url = (project.findProperty("backendUrlChabokan") as? String)?.trimEnd('/')
-                ?: localProperties.getProperty("backendUrlChabokan")?.trimEnd('/')
-                ?: "https://benobat.chbkn.dev"
-
-            buildConfigField("String", "API_BASE_URL", "\"$url/api/v1\"")
-            buildConfigField("String", "MEDIA_BASE_URL", "\"$url\"")
-        }
     }
 
     compileOptions {
@@ -120,6 +109,7 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
+        aidl = true
     }
 
     packaging {
@@ -131,6 +121,22 @@ android {
     lint {
         checkReleaseBuilds = false
         abortOnError = false
+    }
+}
+
+val allowedVariants = setOf(
+    "demoRelease",
+    "directDebug",
+    "directRelease",
+    "bazaarRelease",
+    "myketRelease",
+)
+
+androidComponents {
+    beforeVariants { variantBuilder ->
+        if (variantBuilder.name !in allowedVariants) {
+            variantBuilder.enable = false
+        }
     }
 }
 

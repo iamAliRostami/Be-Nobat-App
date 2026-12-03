@@ -67,6 +67,7 @@ class PlatformSettingsActivity : BaseActivity() {
     private lateinit var etLinkedIn: TextInputEditText
     private lateinit var etAparat: TextInputEditText
     private lateinit var etCafeBazaarUrl: TextInputEditText
+    private lateinit var etMyketUrl: TextInputEditText
     private lateinit var etDirectApkUrl: TextInputEditText
 
     private lateinit var btnSave: MaterialButton
@@ -123,6 +124,7 @@ class PlatformSettingsActivity : BaseActivity() {
         etLinkedIn = findViewById(R.id.etSettingsLinkedIn)
         etAparat = findViewById(R.id.etSettingsAparat)
         etCafeBazaarUrl = findViewById(R.id.etSettingsCafeBazaarUrl)
+        etMyketUrl = findViewById(R.id.etSettingsMyketUrl)
         etDirectApkUrl = findViewById(R.id.etSettingsDirectApkUrl)
 
         btnSave = findViewById(R.id.btnSavePlatformSettings)
@@ -203,8 +205,8 @@ class PlatformSettingsActivity : BaseActivity() {
                         address = "اصفهان، خیابان شریعتی، مجتمع تجاری اداری به‌نوبت، طبقه ۴، واحد ۴۰۲",
                         latitude = 32.6546,
                         longitude = 51.6680,
-                        phone = "021-91002424",
-                        supportPhone = "021-91002425",
+                        phone = "",
+                        supportPhone = "",
                         mobile = "09134588221",
                         email = "support@benobat.ir",
                         infoEmail = "info@benobat.ir",
@@ -224,8 +226,8 @@ class PlatformSettingsActivity : BaseActivity() {
 
     private fun populateFields(p: com.leon.be_nobat.domain.model.PlatformPricing) {
         val address = p.address.ifBlank { "اصفهان، خیابان شریعتی، مجتمع تجاری اداری به‌نوبت، طبقه ۴، واحد ۴۰۲" }
-        val phone = p.phone.ifBlank { "021-91002424" }
-        val supportPhone = p.supportPhone.ifBlank { "021-91002425" }
+        val phone = p.phone
+        val supportPhone = p.supportPhone
         val mobile = p.mobile.ifBlank { "09134588221" }
         val email = p.email.ifBlank { "support@benobat.ir" }
         val infoEmail = p.infoEmail.ifBlank { "info@benobat.ir" }
@@ -280,6 +282,7 @@ class PlatformSettingsActivity : BaseActivity() {
         etLinkedIn.setText(p.linkedIn)
         etAparat.setText(p.aparat)
         etCafeBazaarUrl.setText(p.cafeBazaarUrl)
+        etMyketUrl.setText(p.myketUrl)
         etDirectApkUrl.setText(p.directApkUrl)
     }
 
@@ -320,6 +323,7 @@ class PlatformSettingsActivity : BaseActivity() {
             linkedIn = etLinkedIn.text?.toString()?.trim().orEmpty(),
             aparat = etAparat.text?.toString()?.trim().orEmpty(),
             cafeBazaarUrl = etCafeBazaarUrl.text?.toString()?.trim().orEmpty(),
+            myketUrl = etMyketUrl.text?.toString()?.trim().orEmpty(),
             directApkUrl = etDirectApkUrl.text?.toString()?.trim().orEmpty()
         )
 

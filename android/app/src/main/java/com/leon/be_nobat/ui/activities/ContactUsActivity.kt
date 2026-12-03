@@ -87,6 +87,10 @@ class ContactUsActivity : BaseActivity() {
                 if (p.phone.isNotBlank()) {
                     defaultPhone = p.phone
                     tvPhone.text = p.phone
+                    (tvPhone.parent?.parent as? android.view.View)?.isVisible = true
+                } else {
+                    defaultPhone = ""
+                    (tvPhone.parent?.parent as? android.view.View)?.isVisible = false
                 }
                 if (p.mobile.isNotBlank()) {
                     defaultMobile = p.mobile

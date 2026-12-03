@@ -12,5 +12,7 @@ data class AppUpdateInfo(
     val downloadUrl: String = "",
     val bazaarPackageName: String = "com.leon.be_nobat",
     val bazaarUrl: String = "bazaar://details?id=com.leon.be_nobat",
+    val myketPackageName: String = "com.leon.be_nobat",
+    val myketUrl: String = "myket://details?id=com.leon.be_nobat",
     val fileSize: Long? = null,
 )

@@ -458,6 +458,7 @@
         .Where(r => FilteredBranchOptions.Any(b => b.Id == r.BranchId) && (!Guid.TryParse(BranchFilter, out var brId) || r.BranchId == brId));
     private bool CanManageBusiness;
     private bool IsPlatformAdmin;
+    private Guid CurrentUserId;
     private readonly CancellationTokenSource Lifetime = new();
     private CancellationTokenSource? LoadCancellation;
     private int LoadVersion;
@@ -578,7 +579,7 @@
             var branchServiceIds = await db.BranchServices.Where(bs => bs.BranchId == branchId).Select(bs => bs.ServiceId).ToListAsync(token);
             var services = await db.Services
                 .Where(s => s.DeletedAt == null && (s.BusinessId == branch.BusinessId || branchServiceIds.Contains(s.Id)))
-                .OrderBy(s => s.Name)
+                .OrderBy(s => s.SortOrder).ThenBy(s => s.Name)
                 .ToListAsync(token);
             AvailableBranchServices = services;
             if (services.Count > 0)
@@ -706,6 +707,7 @@
             token.ThrowIfCancellationRequested();
             await using var db = await DbFactory.CreateDbContextAsync(token);
             var access = new AdminAccessScope(db, Authentication);
+            CurrentUserId = await access.UserIdAsync();
             var zone = await access.DisplayZoneAsync();
             var branches = await (await access.BranchesAsync()).AsNoTracking().Include(x => x.Business).OrderBy(x => x.Name).ToListAsync(token);
             var businesses = branches.Select(x => x.Business).DistinctBy(x => x.Id).OrderBy(x => x.Name).ToList();
@@ -736,23 +738,37 @@
             : Businesses.FirstOrDefault()?.Id.ToString() ?? "";
         BranchFilter = Guid.TryParse(BranchQuery, out var branchId) && FilteredBranchOptions.Any(b => b.Id == branchId)
             ? branchId.ToString()
-            : FilteredBranchOptions.FirstOrDefault()?.Id.ToString() ?? "";
+            : DefaultBranchId();
         ResourceFilter = Guid.TryParse(ResourceQuery, out var resourceId) && FilteredResourceOptions.Any(r => r.Id == resourceId)
             ? resourceId.ToString()
-            : FilteredResourceOptions.FirstOrDefault()?.Id.ToString() ?? "";
+            : DefaultResourceId();
         SearchFilter = SearchQuery ?? "";
         await LoadAsync();
     }
+
+    private string DefaultBranchId() =>
+        (CurrentUserId != Guid.Empty
+            ? FilteredBranchOptions.FirstOrDefault(b => AccessibleResources.Any(r => r.BranchId == b.Id && r.UserId == CurrentUserId))
+            : null)?.Id.ToString()
+        ?? FilteredBranchOptions.FirstOrDefault()?.Id.ToString()
+        ?? "";
+
+    private string DefaultResourceId() =>
+        (CurrentUserId != Guid.Empty
+            ? FilteredResourceOptions.FirstOrDefault(r => r.UserId == CurrentUserId)
+            : null)?.Id.ToString()
+        ?? FilteredResourceOptions.FirstOrDefault()?.Id.ToString()
+        ?? "";
 
     private void OnBusinessFilterChanged()
     {
         if (!Guid.TryParse(BranchFilter, out var brId) || !FilteredBranchOptions.Any(b => b.Id == brId))
         {
-            BranchFilter = FilteredBranchOptions.FirstOrDefault()?.Id.ToString() ?? "";
+            BranchFilter = DefaultBranchId();
         }
         if (!Guid.TryParse(ResourceFilter, out var resId) || !FilteredResourceOptions.Any(r => r.Id == resId))
         {
-            ResourceFilter = FilteredResourceOptions.FirstOrDefault()?.Id.ToString() ?? "";
+            ResourceFilter = DefaultResourceId();
         }
         UpdateFilters();
     }
@@ -761,7 +777,7 @@
     {
         if (!Guid.TryParse(ResourceFilter, out var resId) || !FilteredResourceOptions.Any(r => r.Id == resId))
         {
-            ResourceFilter = FilteredResourceOptions.FirstOrDefault()?.Id.ToString() ?? "";
+            ResourceFilter = DefaultResourceId();
         }
         UpdateFilters();
     }
@@ -808,6 +824,7 @@
         {
             await using var db = await DbFactory.CreateDbContextAsync(token);
             var access = new AdminAccessScope(db, Authentication);
+            CurrentUserId = await access.UserIdAsync();
             var error = await access.ChangeStatusAsync(id, status);
             if (IsDisposed) return;
             Error = error;
@@ -836,6 +853,7 @@
             // A previous route/filter load may still be running; never share its DbContext.
             await using var db = await DbFactory.CreateDbContextAsync(token);
             var access = new AdminAccessScope(db, Authentication);
+            CurrentUserId = await access.UserIdAsync();
             var appointments = await access.AppointmentsAsync();
             var dayAppointments = await FilterAppointments(appointments)
                 .AsNoTracking()

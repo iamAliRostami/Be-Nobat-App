@@ -161,7 +161,7 @@
         Businesses = await Db.Businesses.Where(x => businessIds.Contains(x.Id)).OrderBy(x => x.Name).ToListAsync();
         var branchIds = Branches.Select(x => x.Id).ToList();
         Resources = await Db.Resources.Where(x => branchIds.Contains(x.BranchId)).OrderBy(x => x.Name).ToListAsync();
-        Services = await Db.Services.Where(x => businessIds.Contains(x.BusinessId)).OrderBy(x => x.Name).ToListAsync();
+        Services = await Db.Services.Where(x => businessIds.Contains(x.BusinessId)).OrderBy(x => x.SortOrder).ThenBy(x => x.Name).ToListAsync();
         BranchServices = await Db.BranchServices.Where(x => branchIds.Contains(x.BranchId)).ToListAsync();
     }
 

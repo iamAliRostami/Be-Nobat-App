@@ -105,6 +105,7 @@
                     <label><span>مدت (دقیقه)</span><input type="number" min="5" max="1440" step="5" inputmode="numeric" pattern="[0-9]*" oninput="this.value = this.value.replace(/[^0-9]/g, '')" @bind="Form.DurationMinutes" /></label>
                     <label><span>قیمت خدمت (تومان)</span><input type="number" min="0" step="1000" inputmode="numeric" pattern="[0-9]*" oninput="this.value = this.value.replace(/[^0-9]/g, '')" @bind="Form.Price" /></label>
                 </div>
+                <label><span>ترتیب نمایش (عدد کمتر = بالاتر)</span><input type="number" min="0" max="100000" inputmode="numeric" pattern="[0-9]*" oninput="this.value = this.value.replace(/[^0-9]/g, '')" @bind="Form.SortOrder" /></label>
                 <div class="service-form-row">
                     <CancellationNoticeEditor Label="مهلت لغو خود خدمت (همهٔ شعب)" @bind-Value="Form.CancellationNoticeMinutes" />
                     <CancellationNoticeEditor Label="مهلت لغو این خدمت در شعبهٔ انتخاب‌شده" @bind-Value="Form.BranchCancellationNoticeMinutes" />
@@ -160,7 +161,7 @@
         @foreach (var service in Filtered)
         {
             <div>
-                <span><i class="rose">✂</i><b><a class="entity-link" href="@($"/businesses?serviceId={service.Id}")" data-i18n-skip>@service.Name</a><small>@($"{LocalizedDate.FormatNumber(service.DurationMinutes, UiLocale.Language)} دقیقه · {LocalizedDate.FormatNumber(service.Price, UiLocale.Language, "N0")} تومان · {(service.CatalogItem is null ? "اختصاصی" : "کاتالوگ")}")</small></b></span>
+                <span><i class="rose">✂</i><b><a class="entity-link" href="@($"/businesses?serviceId={service.Id}")" data-i18n-skip>@service.Name</a><small>@($"{LocalizedDate.FormatNumber(service.DurationMinutes, UiLocale.Language)} دقیقه · {LocalizedDate.FormatNumber(service.Price, UiLocale.Language, "N0")} تومان · {(service.CatalogItem is null ? "اختصاصی" : "کاتالوگ")} · ترتیب: {LocalizedDate.FormatNumber(service.SortOrder, UiLocale.Language)}")</small></b></span>
                 <span><a class="entity-link" href="@BusinessUrl(service.BusinessId)" data-i18n-skip>@BusinessName(service.BusinessId)</a></span>
                 <span class="entity-links">@foreach (var assignment in service.BranchServices) { <a class="entity-link" href="@($"/admin/branches?branchId={assignment.BranchId}")" data-i18n-skip>@assignment.Branch.Name</a> }</span>
                 <span class="entity-links">@foreach (var provider in service.ServiceResources) { <a class="entity-link" href="@ResourceUrl(provider.Resource)" data-i18n-skip>@provider.Resource.Name</a> }</span>
@@ -285,7 +286,7 @@
             .Include(x => x.CatalogItem)
             .Include(x => x.BranchServices.Where(b => b.DeletedAt == null && b.Branch.DeletedAt == null && branchIds.Contains(b.BranchId))).ThenInclude(x => x.Branch)
             .Include(x => x.ServiceResources.Where(r => r.DeletedAt == null && r.Resource.DeletedAt == null && branchIds.Contains(r.Resource.BranchId))).ThenInclude(x => x.Resource)
-            .OrderBy(x => x.Name).ToListAsync();
+            .OrderBy(x => x.SortOrder).ThenBy(x => x.Name).ToListAsync();
     }
     private void OpenNew()
     {
@@ -295,12 +296,12 @@
         CatalogSearchQuery = "";
         var selectedBranch = Branches.FirstOrDefault(b => b.Id == FilterBranchId);
         var businessId = BusinessOptions.FirstOrDefault(b => b.Id == FilterBusinessId)?.Id ?? selectedBranch?.BusinessId ?? BusinessOptions.FirstOrDefault()?.Id ?? Guid.Empty;
-        Form = new() { BusinessId = businessId, BranchId = selectedBranch is not null && selectedBranch.BusinessId == businessId ? selectedBranch.Id : Branches.FirstOrDefault(b => b.BusinessId == businessId)?.Id ?? Guid.Empty };
+        Form = new() { BusinessId = businessId, BranchId = selectedBranch is not null && selectedBranch.BusinessId == businessId ? selectedBranch.Id : Branches.FirstOrDefault(b => b.BusinessId == businessId)?.Id ?? Guid.Empty, SortOrder = Services.Count(x => x.BusinessId == businessId) };
         SelectedResourceIds = [];
         Error = null;
         ShowForm = true;
     }
-    private void Edit(Service service) { BusinessSearchQuery = ""; EditingId = service.Id; var assignment = service.BranchServices.FirstOrDefault(); Form = new() { BusinessId = service.BusinessId, CatalogItemId = service.CatalogItemId, Source = service.CatalogItemId is null ? "custom" : "catalog", Name = service.Name, Description = service.Description, CancellationNoticeMinutes = service.CancellationNoticeMinutes, BranchCancellationNoticeMinutes = assignment?.CancellationNoticeMinutes, DurationMinutes = service.DurationMinutes, Price = assignment?.Price ?? service.Price, BranchId = assignment?.BranchId ?? Branches.FirstOrDefault(x => x.BusinessId == service.BusinessId)?.Id ?? Guid.Empty }; SelectedResourceIds = service.ServiceResources.Select(x => x.ResourceId).Where(r => Resources.Any(f => f.Id == r && f.BranchId == Form.BranchId)).ToHashSet(); Error = null; ShowForm = true; }
+    private void Edit(Service service) { BusinessSearchQuery = ""; EditingId = service.Id; var assignment = service.BranchServices.FirstOrDefault(); Form = new() { BusinessId = service.BusinessId, CatalogItemId = service.CatalogItemId, Source = service.CatalogItemId is null ? "custom" : "catalog", Name = service.Name, Description = service.Description, CancellationNoticeMinutes = service.CancellationNoticeMinutes, BranchCancellationNoticeMinutes = assignment?.CancellationNoticeMinutes, DurationMinutes = service.DurationMinutes, Price = assignment?.Price ?? service.Price, SortOrder = service.SortOrder, BranchId = assignment?.BranchId ?? Branches.FirstOrDefault(x => x.BusinessId == service.BusinessId)?.Id ?? Guid.Empty }; SelectedResourceIds = service.ServiceResources.Select(x => x.ResourceId).Where(r => Resources.Any(f => f.Id == r && f.BranchId == Form.BranchId)).ToHashSet(); Error = null; ShowForm = true; }
     private Task BusinessChanged() { Form.BranchId = FormBranches.FirstOrDefault()?.Id ?? Guid.Empty; SelectedResourceIds.Clear(); return Task.CompletedTask; }
     private Task BranchChanged()
     {
@@ -325,6 +326,7 @@
         if (branch is null) { Error = T("یک شعبه معتبر برای این کسب‌وکار انتخاب کنید.", "اختر فرعًا صالحًا لهذا النشاط.", "Select a valid branch for this business."); return; }
         if (Form.DurationMinutes < 5 || Form.DurationMinutes > 1440) { Error = T("مدت خدمت باید بین ۵ تا ۱۴۴۰ دقیقه باشد.", "يجب ألا تقل مدة الخدمة عن ٥ دقائق.", "Service duration must be at least 5 minutes."); return; }
         if (Form.Price < 0 || Form.Price > 9999999999999999.99m || decimal.Round(Form.Price, 2) != Form.Price) { Error = T("قیمت خدمت نمی‌تواند منفی باشد.", "لا يمكن أن يكون سعر الخدمة سالبًا.", "Service price cannot be negative."); return; }
+        if (Form.SortOrder is < 0 or > 100000) { Error = T("ترتیب نمایش باید بین ۰ تا ۱۰۰۰۰۰ باشد.", "يجب أن يكون ترتيب العرض بين ٠ و ١٠٠٠٠٠.", "Display order must be between 0 and 100000."); return; }
         if (Form.Name.Trim().Length > 200 || Form.Description.Trim().Length > 5000 || Form.Source is not (CatalogSource or CustomSource)) { Error = "نام یا توضیحات خدمت معتبر نیست."; return; }
         if (EditingId is Guid editingId && !await Access.CanManageServiceAsync(editingId)) { Error = "اجازه‌ی تغییر این خدمت و شعب مرتبط با آن را ندارید."; return; }
         if (Form.Source == CatalogSource && !await Db.ServiceCatalogItems.AnyAsync(c => c.Id == Form.CatalogItemId && c.IsPublished) &&
@@ -346,7 +348,7 @@
             foreach (var other in await Db.BranchServices.Where(x => x.ServiceId == service.Id && x.BranchId != branch.Id && x.Price == null).ToListAsync())
                 other.Price = service.Price;
         }
-        service.BusinessId = Form.BusinessId; service.CatalogItemId = Form.Source == "catalog" ? Form.CatalogItemId : null; service.Name = Form.Name.Trim(); service.Description = Form.Description.Trim(); service.DurationMinutes = Form.DurationMinutes; service.Price = Form.Price;
+        service.BusinessId = Form.BusinessId; service.CatalogItemId = Form.Source == "catalog" ? Form.CatalogItemId : null; service.Name = Form.Name.Trim(); service.Description = Form.Description.Trim(); service.DurationMinutes = Form.DurationMinutes; service.Price = Form.Price; service.SortOrder = Form.SortOrder;
         if (EditingId is null) Db.Services.Add(service);
         service.UpdatedAt = DateTimeOffset.UtcNow;
         service.CancellationNoticeMinutes = Form.CancellationNoticeMinutes;
@@ -375,5 +377,5 @@
     }
     private void Close() { ShowForm = false; Error = null; }
     private string T(string fa, string ar, string en) => LocalizedDate.Choose(Language, fa, ar, en);
-    private sealed class ServiceInput { public int? CancellationNoticeMinutes { get; set; } public int? BranchCancellationNoticeMinutes { get; set; } public Guid BusinessId { get; set; } public Guid BranchId { get; set; } public Guid? CatalogItemId { get; set; } public string Source { get; set; } = "catalog"; public string Name { get; set; } = ""; public string Description { get; set; } = ""; public int DurationMinutes { get; set; } = 30; public decimal Price { get; set; } }
+    private sealed class ServiceInput { public int? CancellationNoticeMinutes { get; set; } public int? BranchCancellationNoticeMinutes { get; set; } public Guid BusinessId { get; set; } public Guid BranchId { get; set; } public Guid? CatalogItemId { get; set; } public string Source { get; set; } = "catalog"; public string Name { get; set; } = ""; public string Description { get; set; } = ""; public int DurationMinutes { get; set; } = 30; public decimal Price { get; set; } public int SortOrder { get; set; } }
 }

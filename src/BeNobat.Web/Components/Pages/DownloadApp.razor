@@ -75,6 +75,19 @@
                     </div>
                 </a>
 
+                <!-- دکمه مایکت -->
+                <a href="@GetMyketUrl()" target="_blank" rel="noopener noreferrer" class="btn-download-myket">
+                    <div class="btn-icon-area">
+                        <svg viewBox="0 0 24 24" width="28" height="28" fill="currentColor">
+                            <path d="M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM17 13l-5 5-5-5h3V9h4v4h3z"/>
+                        </svg>
+                    </div>
+                    <div class="btn-text-area">
+                        <span class="btn-subtitle">@T("دانلود و به‌روزرسانی از", "Download & update from", "تحميل وتحديث من")</span>
+                        <strong class="btn-title">@T("مایکت", "Myket", "مايكت")</strong>
+                    </div>
+                </a>
+
                 <!-- دکمه دانلود مستقیم فایل APK -->
                 <a href="@GetDirectDownloadUrl()" download class="btn-download-direct">
                     <div class="btn-icon-area">
@@ -321,6 +334,25 @@
     transform: translateY(-2px);
     box-shadow: 0 12px 24px rgba(17, 139, 80, 0.35);
 }
+.btn-download-myket {
+    flex: 1;
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 14px 20px;
+    border-radius: 16px;
+    text-decoration: none;
+    transition: all 0.2s ease;
+    cursor: pointer;
+    background: #0284c7;
+    color: #ffffff !important;
+    box-shadow: 0 8px 20px rgba(2, 132, 199, 0.25);
+}
+.btn-download-myket:hover {
+    background: #0369a1;
+    transform: translateY(-2px);
+    box-shadow: 0 12px 24px rgba(2, 132, 199, 0.35);
+}
 .btn-download-direct {
     background: #0e3b34;
     color: #ffffff !important;
@@ -520,6 +552,12 @@ html[data-theme="dark"] .step-num {
             return;
         }
 
+        if (path.EndsWith("/myket", StringComparison.OrdinalIgnoreCase))
+        {
+            Nav.NavigateTo(GetMyketUrl(), forceLoad: true);
+            return;
+        }
+
         if (path.EndsWith("/direct", StringComparison.OrdinalIgnoreCase) || DirectDownload == true)
         {
             Nav.NavigateTo(GetDirectDownloadUrl(), forceLoad: true);
@@ -540,6 +578,15 @@ html[data-theme="dark"] .step-num {
             pkg = "com.leon.be_nobat";
         }
         return $"https://cafebazaar.ir/app/{pkg}";
+    }
+
+    private string GetMyketUrl()
+    {
+        if (!string.IsNullOrWhiteSpace(platformSettings.MyketUrl))
+        {
+            return platformSettings.MyketUrl.Trim();
+        }
+        return "https://myket.ir/app/com.leon.be_nobat";
     }
 
     private string GetDirectDownloadUrl()

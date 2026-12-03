@@ -68,6 +68,23 @@ data class ManagementBusiness(
     val twitter: String? = null,
     val aparat: String? = null,
     val website: String? = null,
+    val planType: String? = null,
+    val planStartedAt: String? = null,
+    val planExpiresAt: String? = null,
+    val daysUntilPlanExpiration: Int? = null,
+    val isPlanExpired: Boolean = false,
+    val activeBranchesCount: Int = 0,
+)
+
+@Serializable
+data class MediaUploadResponse(
+    val avatarUrl: String? = null,
+    val headerUrl: String? = null,
+)
+
+@Serializable
+data class GalleryListResponse(
+    val items: List<GalleryItem> = emptyList(),
 )
 
 @Serializable
@@ -168,6 +185,7 @@ data class ManagementService(
     val resourceIds: List<String> = emptyList(),
     val active: Boolean = false,
     val cancellationNoticeMinutes: Int? = null,
+    val sortOrder: Int = 0,
 )
 
 @Serializable
@@ -351,6 +369,7 @@ data class PlatformPricing(
     val linkedIn: String = "",
     val aparat: String = "",
     val cafeBazaarUrl: String = "",
+    val myketUrl: String = "",
     val directApkUrl: String = "",
 ) {
     val bankCardNumber: String get() = cardNumber

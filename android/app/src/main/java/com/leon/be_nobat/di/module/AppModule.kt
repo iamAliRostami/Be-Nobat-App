@@ -309,7 +309,7 @@ val viewModelModule = module {
     // Admin
     viewModel { AdminDashboardViewModel(get(), get(), get()) }
     viewModel { AdminAnalyticsViewModel(get(), get()) }
-    viewModel { AdminCalendarViewModel(get(), get(), get()) }
+    viewModel { AdminCalendarViewModel(get(), get(), get(), getOrNull()) }
     viewModel { AdminBranchesViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { AdminReviewsViewModel(get(), get(), get()) }
     viewModel { AdminCustomersViewModel(get(), get(), get()) }

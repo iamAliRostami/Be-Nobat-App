@@ -129,6 +129,7 @@ data class Service(
     val durationMinutes: Int = 30,
     val price: Double = 0.0,
     val currency: String = "IRR",
+    val sortOrder: Int = 0,
 )
 
 @Serializable

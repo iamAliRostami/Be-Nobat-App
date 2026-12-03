@@ -18,6 +18,9 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: Development
       ASPNETCORE_HTTP_PORTS: "8080"
+      # برای اتصال به دیتابیس لوکال داکر (سرویس postgres)، مقدار زیر را جایگزین خط ConnectionStrings__Default کنید
+      # و سپس دستور `docker compose up -d` را اجرا نمایید:
+      # ConnectionStrings__Default: Host=postgres;Port=5432;Database=benobat;Username=benobat;Password=benobat-dev-only
       ConnectionStrings__Default: Host=services.irn4.chabokan.net;Port=46612;Database=isabell;Username=postgres;Password=g7P9IjpYRGrlHFXe;SSL Mode=Prefer;Trust Server Certificate=true
       DataProtection__KeysPath: /keys
     volumes:

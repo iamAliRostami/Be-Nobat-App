@@ -52,6 +52,18 @@ interface ManagementRepository {
     suspend fun listBusinesses(q: String? = null, page: Int = 1, pageSize: Int = 25): Result<ApiPage<ManagementBusiness>>
     suspend fun getBusiness(id: String): Result<ManagementBusiness>
     suspend fun updateBusiness(id: String, input: ManagementBusinessInput): Result<ManagementBusiness>
+    suspend fun renewBusinessPlan(businessId: String, input: com.leon.be_nobat.domain.model.BusinessRenewInput): Result<Unit> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun uploadBusinessAvatar(businessId: String, base64Data: String, contentType: String = "image/jpeg"): Result<String?> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun uploadBusinessHeader(businessId: String, base64Data: String, contentType: String = "image/jpeg"): Result<String?> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun listBusinessGallery(businessId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun addBusinessGalleryItem(businessId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun deleteBusinessGalleryItem(itemId: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException())
 
     // branches
     suspend fun listBranches(
@@ -69,6 +81,16 @@ interface ManagementRepository {
     suspend fun deleteBranch(id: String): Result<Unit>
     suspend fun approveBranch(id: String): Result<ManagementBranch>
     suspend fun uploadBranchReceipt(branchId: String, input: com.leon.be_nobat.domain.model.ReceiptUploadInput): Result<ManagementBranch>
+    suspend fun uploadBranchAvatar(branchId: String, base64Data: String, contentType: String = "image/jpeg"): Result<String?> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun uploadBranchHeader(branchId: String, base64Data: String, contentType: String = "image/jpeg"): Result<String?> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun listBranchGallery(branchId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun addBranchGalleryItem(branchId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun deleteBranchGalleryItem(itemId: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException())
     suspend fun getPlatformPricing(): Result<com.leon.be_nobat.domain.model.PlatformPricing>
 
     // resources
@@ -84,6 +106,14 @@ interface ManagementRepository {
     suspend fun updateResource(id: String, input: ManagementResourceInput): Result<ManagementResource>
     suspend fun setResourceActive(id: String, active: Boolean): Result<ManagementResource>
     suspend fun deleteResource(id: String): Result<Unit>
+    suspend fun uploadResourceAvatar(resourceId: String, base64Data: String, contentType: String = "image/jpeg"): Result<String?> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun listResourceGallery(resourceId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun addResourceGalleryItem(resourceId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> =
+        Result.failure(UnsupportedOperationException())
+    suspend fun deleteResourceGalleryItem(itemId: String): Result<Unit> =
+        Result.failure(UnsupportedOperationException())
 
     // memberships
     suspend fun listMemberships(

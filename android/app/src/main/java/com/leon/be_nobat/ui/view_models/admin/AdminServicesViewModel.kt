@@ -205,6 +205,6 @@ class AdminServicesViewModel(
                     svc.resourceIds.any { resMap[it]?.lowercase()?.contains(q) == true }
             }
         }
-        return result
+        return result.sortedWith(compareBy<ManagementService> { it.sortOrder }.thenBy { it.name })
     }
 }

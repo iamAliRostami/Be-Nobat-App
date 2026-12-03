@@ -77,6 +77,8 @@ class AdminServiceEditActivity : BaseActivity() {
     private lateinit var etDuration: TextInputEditText
     private lateinit var tilPrice: TextInputLayout
     private lateinit var etPrice: TextInputEditText
+    private lateinit var tilSortOrder: TextInputLayout
+    private lateinit var etSortOrder: TextInputEditText
     private lateinit var layoutCancellation: FrameLayout
     private lateinit var cancellationEditor: CancellationNoticeEditor
     private lateinit var cardServiceDetails: View
@@ -129,6 +131,8 @@ class AdminServiceEditActivity : BaseActivity() {
         etDuration = findViewById(R.id.etDuration)
         tilPrice = findViewById(R.id.tilPrice)
         etPrice = findViewById(R.id.etPrice)
+        tilSortOrder = findViewById(R.id.tilSortOrder)
+        etSortOrder = findViewById(R.id.etSortOrder)
         layoutCancellation = findViewById(R.id.layoutCancellation)
         cardServiceDetails = findViewById(R.id.cardServiceDetails)
         tvServiceId = findViewById(R.id.tvServiceId)
@@ -301,6 +305,7 @@ class AdminServiceEditActivity : BaseActivity() {
 
             // Duration
             etDuration.setText(service.durationMinutes.toString())
+            etSortOrder.setText(service.sortOrder.toString())
 
             // Select branch
             val branchIdx = branchesList.indexOfFirst { it.id in service.branchIds }
@@ -341,6 +346,7 @@ class AdminServiceEditActivity : BaseActivity() {
         tilName.error = null
         tilPrice.error = null
         tilDuration.error = null
+        tilSortOrder.error = null
 
         val name = etName.text?.toString()?.trim().orEmpty()
         if (name.isBlank()) {
@@ -363,6 +369,13 @@ class AdminServiceEditActivity : BaseActivity() {
         }
 
         val priceToman = etPrice.text?.toString()?.toDoubleOrNull() ?: 0.0
+        val sortOrderText = PersianUtils.toEnglishDigits(etSortOrder.text?.toString()?.trim().orEmpty())
+        val sortOrder = if (sortOrderText.isEmpty()) 0 else sortOrderText.toIntOrNull()
+        if (sortOrder == null || sortOrder < 0 || sortOrder > 100000) {
+            tilSortOrder.error = "ترتیب نمایش باید بین ۰ تا ۱۰۰۰۰۰ باشد"
+            etSortOrder.requestFocus()
+            return
+        }
 
         val selectedBranch = branchesList.getOrNull(spBranch.selectedItemPosition)
         if (selectedBranch == null && existingService == null) {
@@ -385,6 +398,7 @@ class AdminServiceEditActivity : BaseActivity() {
                     durationMinutes = duration,
                     price = priceToman,
                     cancellationNoticeMinutes = cancellationEditor.value,
+                    sortOrder = sortOrder,
                     resourceIds = selectedResourceIds.toList(),
                 )
 
@@ -402,6 +416,7 @@ class AdminServiceEditActivity : BaseActivity() {
                     businessId = service.businessId,
                     catalogItemId = service.catalogItemId,
                     cancellationNoticeMinutes = cancellationEditor.value,
+                    sortOrder = sortOrder,
                     resourceIds = selectedResourceIds.toList(),
                     name = name,
                     description = etDescription.text?.toString()?.trim().orEmpty(),

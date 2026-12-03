@@ -197,9 +197,9 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
         if (businessId == Guid.Empty || branchId == Guid.Empty || serviceIds is null || serviceIds.Count is < 1 or > 50 || resourceId == Guid.Empty)
             return new() { Failure = BookingFailure.InvalidRequest };
         var business = await db.Businesses.AsNoTracking().FirstOrDefaultAsync(x => x.Id == businessId, cancellationToken);
-        if (business is null) return new() { Failure = BookingFailure.BusinessUnavailable };
+        if (business is null || business.IsPlanExpired) return new() { Failure = BookingFailure.BusinessUnavailable };
         var branch = await db.Branches.AsNoTracking().FirstOrDefaultAsync(x => x.Id == branchId && x.BusinessId == businessId && x.DeletedAt == null && x.IsActive && x.IsApproved, cancellationToken);
-        if (branch is null) return new() { Failure = BookingFailure.BranchUnavailable };
+        if (branch is null || branch.IsPlanExpired) return new() { Failure = BookingFailure.BranchUnavailable };
         var ids = serviceIds.Distinct().ToList();
         var services = await db.Services.AsNoTracking().Where(x => x.BusinessId == businessId && ids.Contains(x.Id)).OrderBy(x => x.Id).ToListAsync(cancellationToken);
         var branchServices = await db.BranchServices.AsNoTracking().Where(x => x.BranchId == branchId && ids.Contains(x.ServiceId)).ToListAsync(cancellationToken);
