@@ -11,6 +11,7 @@ RUN dotnet publish src/BeNobat.Web/BeNobat.Web.csproj -c Release -o /app/publish
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final
 WORKDIR /app
 COPY --from=build /app/publish .
+COPY publish/wwwroot/_framework ./wwwroot/_framework
 RUN mkdir -p /tmp/keys && chown -R $APP_UID:0 /tmp/keys
 USER $APP_UID
 EXPOSE 8080

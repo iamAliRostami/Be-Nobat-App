@@ -515,6 +515,7 @@ app.MapGet("/download/myket", async (AppDbContext db) =>
 });
 app.MapGroup("/api/v1").MapMobileAuthentication().MapPublicEndpoints().MapCustomerEndpoints().MapManagementEndpoints();
 app.MapFallback("/api/v1/{**path}", () => ApiResults.Error("not_found", "The requested API route was not found.", 404));
+app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 
 app.Run();

@@ -137,14 +137,11 @@
                     {
                         <button type="button" class="action-info" @onclick="() => OpenReceiptModal(branch)">تمدید / پلن</button>
                     }
-                    @if (!IsBranchSuspended(branch))
-                    {
-                        <button type="button" class="action-info" @onclick="() => OpenBranchMedia(branch)">تصاویر</button>
-                        <button type="button" class="action-secondary" @onclick="() => EditBranch(branch)">ویرایش</button>
-                        <button type="button" class="action-primary" @onclick="() => AddResource(branch)">+ منبع</button>
-                        <button type="button" class="action-info" @onclick="() => OpenMembers(branch)">اعضا</button>
-                        <button type="button" class="@(branch.DeletedAt is null ? "action-danger" : "action-success")" @onclick="() => ToggleBranch(branch)">@(branch.DeletedAt is null ? "غیرفعال" : "فعال")</button>
-                    }
+                    <button type="button" class="action-info" @onclick="() => OpenBranchMedia(branch)">تصاویر</button>
+                    <button type="button" class="action-secondary" @onclick="() => EditBranch(branch)">ویرایش</button>
+                    <button type="button" class="action-primary" @onclick="() => AddResource(branch)">+ منبع</button>
+                    <button type="button" class="action-info" @onclick="() => OpenMembers(branch)">اعضا</button>
+                    <button type="button" class="@(branch.DeletedAt is null ? "action-danger" : "action-success")" @onclick="() => ToggleBranch(branch)">@(branch.DeletedAt is null ? "غیرفعال" : "فعال")</button>
                 </div>
                 @if (branch.Resources.Count > 0)
                 {
@@ -594,8 +591,6 @@
     private string MediaEntityKind = "branch";
     private Guid MediaEntityId;
     private string MediaTitle = "";
-
-    private bool IsBranchSuspended(Branch branch) => !IsPlatformAdmin && (branch.IsPlanExpired || (branch.Business?.IsPlanExpired ?? false));
 
     private bool IsPrimaryBranch(Branch branch) =>
         Branches.Where(b => b.BusinessId == branch.BusinessId && b.DeletedAt == null)

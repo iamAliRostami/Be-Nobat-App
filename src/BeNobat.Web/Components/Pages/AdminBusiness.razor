@@ -94,12 +94,6 @@ else
     }
 
     <EditForm Model="Form" FormName="business-edit" OnValidSubmit="SaveBusiness" class="admin-panel admin-business-form" style="max-width:850px;">
-        @if (IsCurrentBusinessSuspended)
-        {
-            <div class="auth-error" role="alert" style="margin-bottom:16px;">
-                اشتراک این کسب‌وکار منقضی شده است؛ تا زمان تمدید یا ارتقای پلن، ویرایش مشخصات و سایر امکانات در حالت تعلیق است.
-            </div>
-        }
         <!-- بخش ۱: تصاویر و هویت بصری -->
         <fieldset class="form-section" style="border:none; padding:0; margin-bottom:24px;">
             <legend style="font-size:15px; font-weight:700; color:var(--primary); margin-bottom:14px; display:flex; align-items:center; gap:8px;">
@@ -378,7 +372,7 @@ else
         </fieldset>
 
         <div class="row-actions" style="display:flex; justify-content:flex-end; gap:10px; margin-top:24px;">
-            <button type="submit" class="primary-button" disabled="@(Saving || IsCurrentBusinessSuspended)">
+            <button type="submit" class="primary-button" disabled="@Saving">
                 @(Saving ? "در حال ذخیره..." : "ذخیره تغییرات")
             </button>
         </div>
@@ -724,8 +718,6 @@ html[data-theme="dark"] .admin-business-form .check-card small {
 
     private bool Loading = true;
     private bool Saving = false;
-    private bool IsPlatformAdmin = false;
-    private bool IsCurrentBusinessSuspended => !IsPlatformAdmin && CurrentBusiness is not null && CurrentBusiness.IsPlanExpired;
     private string? Error;
     private string? Message;
     private List<Business> ManagedBusinesses = [];
@@ -921,7 +913,6 @@ html[data-theme="dark"] .admin-business-form .check-card small {
 
     protected override async Task OnInitializedAsync()
     {
-        IsPlatformAdmin = await Access.IsPlatformAdminAsync();
         await LoadBusinesses();
     }
 
@@ -1154,11 +1145,6 @@ html[data-theme="dark"] .admin-business-form .check-card small {
     private async Task SaveBusiness()
     {
         if (CurrentBusiness is null || Saving) return;
-        if (IsCurrentBusinessSuspended)
-        {
-            Error = "اشتراک این کسب‌وکار منقضی شده است؛ تا زمان تمدید یا ارتقای پلن، ویرایش مشخصات در حالت تعلیق است.";
-            return;
-        }
         Error = Message = null;
 
         var name = (Form.Name ?? "").Trim();

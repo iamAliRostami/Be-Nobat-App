@@ -2,7 +2,10 @@
 android
 bugs
 docs
-publish
+publish/*
+!publish/wwwroot
+publish/wwwroot/*
+!publish/wwwroot/_framework
 TestResults
 tests
 tools

@@ -196,33 +196,7 @@
                 </AuthorizeView>
             </div>
         </header>
-        <section class="content">
-            @if (allManagedPlansExpired)
-            {
-                <div class="auth-error" role="alert" style="margin-bottom:16px; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px;">
-                    <span>اشتراک کسب‌وکار یا شعبه شما منقضی شده است. تا زمان تمدید یا ارتقای پلن، سایر امکانات پنل مدیریت به حالت تعلیق درآمده و تنها امکان تمدید و ارتقا فعال است.</span>
-                    <div style="display:flex; gap:8px; flex-wrap:wrap;">
-                        <a class="primary-button" style="text-decoration:none; padding:6px 14px; font-size:12px;" href="/admin/business?renew=true">تمدید یا ارتقای پلن کسب‌وکار</a>
-                        <a class="action-secondary" style="text-decoration:none; padding:6px 14px; font-size:12px;" href="/admin/branches">تمدید پلن شعب</a>
-                    </div>
-                </div>
-            }
-            @if (allManagedPlansExpired && !IsRenewalRoute())
-            {
-                <article class="admin-panel" style="text-align:center; padding:32px 20px;">
-                    <h2 style="margin-bottom:8px;">حساب مدیریتی در حالت تعلیق است</h2>
-                    <p style="color:var(--text-muted); margin-bottom:16px;">برای فعال‌سازی مجدد امکانات پنل مدیریت و ثبت نوبت، لطفاً پلن کسب‌وکار یا شعبه خود را تمدید یا ارتقا دهید.</p>
-                    <div style="display:flex; justify-content:center; gap:10px; flex-wrap:wrap;">
-                        <a class="primary-button" style="text-decoration:none;" href="/admin/business?renew=true">تمدید یا ارتقای پلن کسب‌وکار</a>
-                        <a class="action-secondary" style="text-decoration:none;" href="/admin/branches">شعب و تمدید پلن</a>
-                    </div>
-                </article>
-            }
-            else
-            {
-                @Body
-            }
-        </section>
+        <section class="content">@Body</section>
     </main>
     <button type="button" class="sidebar-overlay" data-sidebar-close aria-label="بستن منوی مدیریت" tabindex="-1"></button>
 </div>
@@ -376,13 +350,6 @@ html[data-theme="dark"][data-sidebar-collapsed="true"] .sidebar-badge-count {
     private string broadcastBadgeClass = "info";
     private int? businessPlanDaysLeft;
     private string? businessPlanWarningText;
-    private bool allManagedPlansExpired;
-
-    private bool IsRenewalRoute()
-    {
-        var rel = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0].Trim('/').ToLowerInvariant();
-        return rel is "admin/business" or "admin/branches";
-    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -449,21 +416,6 @@ html[data-theme="dark"][data-sidebar-collapsed="true"] .sidebar-badge-count {
             // پیام‌های اعلانات سامانه خوانده‌نشده برای این کاربر
             if (userId.HasValue)
             {
-                var managedBranches = await db.BranchMemberships
-                    .AsNoTracking()
-                    .Where(m => m.UserId == userId.Value && (m.Role == AppRoles.Owner || m.Role == AppRoles.Manager) && m.Branch.DeletedAt == null && m.Branch.Business.DeletedAt == null)
-                    .Select(m => new
-                    {
-                        BranchExpires = m.Branch.PlanExpiresAt,
-                        BizExpires = m.Branch.Business.PlanExpiresAt,
-                    })
-                    .ToListAsync();
-
-                var nowUtc = DateTimeOffset.UtcNow;
-                allManagedPlansExpired = !isPlatformAdmin && managedBranches.Count > 0 && managedBranches.All(m =>
-                    (m.BranchExpires.HasValue && m.BranchExpires.Value < nowUtc) ||
-                    (m.BizExpires.HasValue && m.BizExpires.Value < nowUtc));
-
                 var myBusiness = await db.BranchMemberships
                     .AsNoTracking()
                     .Where(m => m.UserId == userId.Value && (m.Role == AppRoles.Owner || m.Role == AppRoles.Manager))
