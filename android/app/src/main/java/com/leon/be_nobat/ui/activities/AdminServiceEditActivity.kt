@@ -414,6 +414,7 @@ class AdminServiceEditActivity : BaseActivity() {
                 val service = existingService!!
                 val input = ManagementServiceInput(
                     businessId = service.businessId,
+                    branchId = selectedBranch?.id ?: service.branchIds.firstOrNull(),
                     catalogItemId = service.catalogItemId,
                     cancellationNoticeMinutes = cancellationEditor.value,
                     sortOrder = sortOrder,

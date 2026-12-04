@@ -658,7 +658,7 @@ class AdminBusinessEditActivity : BaseActivity() {
         else -> "تعرفه پایه"
     }
 
-    private suspend fun renderPlanBanner(business: ManagementBusiness) {
+    private fun renderPlanBanner(business: ManagementBusiness) {
         cardBusinessPlan.isVisible = true
         tvBusinessPlanTitle.text = "وضعیت اشتراک: ${formatPlanTitle(business.planType)}"
         val daysLeft = business.daysUntilPlanExpiration
@@ -689,18 +689,6 @@ class AdminBusinessEditActivity : BaseActivity() {
         val branchCount = if (business.activeBranchesCount > 0) business.activeBranchesCount else 1
         metaParts.add("شعب فعال: ${PersianUtils.toPersianDigits(branchCount)} شعبه")
         tvBusinessPlanMeta.text = metaParts.joinToString("  •  ")
-        val isPlatform = tokenManager.currentManagementContext()?.isPlatformAdmin == true
-        val suspended = !isPlatform && isExpired
-        btnSave.isEnabled = !suspended
-        btnChangeLogo.isEnabled = !suspended
-        btnRemoveLogo.isEnabled = !suspended
-        btnChangeCover.isEnabled = !suspended
-        btnRemoveCover.isEnabled = !suspended
-        btnManageBusinessGallery.isEnabled = !suspended
-        btnRenewBusinessPlan.isEnabled = true
-        if (suspended) {
-            showFeedback("اشتراک این کسب‌وکار منقضی شده است؛ تا زمان تمدید یا ارتقای پلن، سایر امکانات در حالت تعلیق است.", isError = true)
-        }
     }
 
     private fun openRenewPlanDialog(business: ManagementBusiness) {

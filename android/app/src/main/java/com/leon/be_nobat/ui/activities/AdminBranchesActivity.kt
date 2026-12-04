@@ -261,11 +261,10 @@ class AdminBranchesActivity : BaseActivity() {
                     com.leon.be_nobat.helpers.StatusBadgeHelper.applyActiveStatus(tvStatus, item.active)
                     com.leon.be_nobat.helpers.StatusBadgeHelper.applyAppointmentStatusIndicator(viewStatusIndicator, if (item.active) "Confirmed" else "Cancelled")
 
-                    val suspended = !isPlatformAdmin && item.isPlanExpired
-                    btnAction1.isVisible = !suspended
+                    btnAction1.isVisible = true
                     btnAction1.text = if (item.active) root.context.getString(R.string.set_inactive) else root.context.getString(R.string.set_active)
                     btnAction1.setOnClickListener { onToggleActive(item) }
-                    btnAction2.isVisible = !suspended
+                    btnAction2.isVisible = true
                     btnAction2.text = root.context.getString(R.string.action_edit)
                     btnAction2.setOnClickListener { onEdit(item) }
 
