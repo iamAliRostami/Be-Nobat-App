@@ -17,6 +17,8 @@
             </div>
         </div>
         <nav>
+            @if (!isPlanExpiredLock)
+            {
             <details class="sidebar-group" open>
                 <summary>مدیریت</summary>
                 <div>
@@ -57,6 +59,7 @@
                     </AuthorizeView>
                 </div>
             </details>
+            }
             <AuthorizeView Policy="@Policies.ManageBusiness" Context="teamContext">
                 <Authorized>
                     <details class="sidebar-group" open>
@@ -70,7 +73,10 @@
                                 <b class="sidebar-badge-count @(businessPlanDaysLeft <= 0 ? "urgent" : "warning")" title="@businessPlanWarningText">!</b>
                             }
                         </NavLink>
+                        @if (!isPlanExpiredLock)
+                        {
                         <NavLink href="/businesses" title="خدمات" aria-label="خدمات"><i>◇</i> <span class="sidebar-label">خدمات</span></NavLink>
+                        }
                         <NavLink href="/admin/branches" title="@((pendingBranchRequestsCount > 0 || pendingMyBranchesCount > 0) ? "شعب و منابع" : "شعب و منابع")" aria-label="شعب و منابع">
                             <i>⌖</i>
                             <span class="sidebar-label">شعب و منابع</span>
@@ -79,6 +85,8 @@
                                 <b title="@pendingMyBranchesCount شعبه در انتظار تأیید" class="sidebar-badge-count warning">@FormatBadgeCount(pendingMyBranchesCount)</b>
                             }
                         </NavLink>
+                        @if (!isPlanExpiredLock)
+                        {
                         <NavLink href="/admin/availability" title="زمان‌های خالی" aria-label="زمان‌های خالی"><i>◷</i> <span class="sidebar-label">زمان‌های خالی</span></NavLink>
                         <NavLink href="/admin/reviews" title="@(pendingReviewsCount > 0 ? $"امتیازها و نظرات ({pendingReviewsCount} نظر جدید)" : "امتیازها و نظرات")" aria-label="امتیازها و نظرات">
                             <i>★</i>
@@ -90,6 +98,7 @@
                         </NavLink>
                         <NavLink href="/admin/customers" Match="NavLinkMatch.All" title="مشتریان" aria-label="مشتریان"><i>◈</i> <span class="sidebar-label">مشتریان</span></NavLink>
                         <NavLink href="/admin/team" Match="NavLinkMatch.All" title="اعضای تیم" aria-label="اعضای تیم"><i>◎</i> <span class="sidebar-label">اعضای تیم</span></NavLink>
+                        }
                     </div>
                     </details>
                 </Authorized>
@@ -196,7 +205,35 @@
                 </AuthorizeView>
             </div>
         </header>
-        <section class="content">@Body</section>
+        <section class="content">
+            @if (ShouldShowExpiredLockOverlay())
+            {
+                <article class="admin-panel" style="max-width:620px; margin:32px auto; text-align:center; padding:28px 24px; border:1px solid #fecaca; background:#fef2f2;">
+                    <div style="font-size:36px; margin-bottom:10px;">⏳</div>
+                    <h2 style="color:#991b1b; margin:0 0 10px 0;">اشتراک کسب‌وکار منقضی شده است</h2>
+                    @if (canRenewExpiredPlan)
+                    {
+                        <p style="color:#7f1d1d; font-size:14px; line-height:1.7; margin-bottom:18px;">
+                            اشتراک کسب‌وکار یا شعبه شما به پایان رسیده است. برای استفاده از امکانات پنل مدیریت، ابتدا اشتراک خود را تمدید یا ارتقا دهید.
+                        </p>
+                        <div style="display:flex; gap:10px; justify-content:center; flex-wrap:wrap;">
+                            <a class="primary-button" href="/admin/business?renew=1">تمدید پلن کسب‌وکار</a>
+                            <a class="action-secondary" href="/admin/branches">تمدید پلن شعب</a>
+                        </div>
+                    }
+                    else
+                    {
+                        <p style="color:#7f1d1d; font-size:14px; line-height:1.7; margin:0;">
+                            اشتراک این کسب‌وکار یا شعبه منقضی شده است. لطفاً از مدیر یا مالک کسب‌وکار بخواهید نسبت به تمدید اشتراک اقدام کند.
+                        </p>
+                    }
+                </article>
+            }
+            else
+            {
+                @Body
+            }
+        </section>
     </main>
     <button type="button" class="sidebar-overlay" data-sidebar-close aria-label="بستن منوی مدیریت" tabindex="-1"></button>
 </div>
@@ -350,6 +387,16 @@ html[data-theme="dark"][data-sidebar-collapsed="true"] .sidebar-badge-count {
     private string broadcastBadgeClass = "info";
     private int? businessPlanDaysLeft;
     private string? businessPlanWarningText;
+    private bool isPlanExpiredLock;
+    private bool canRenewExpiredPlan;
+
+    private bool ShouldShowExpiredLockOverlay()
+    {
+        if (!isPlanExpiredLock) return false;
+        if (!canRenewExpiredPlan) return true;
+        var path = Navigation.ToBaseRelativePath(Navigation.Uri).Split('?')[0].TrimEnd('/').ToLowerInvariant();
+        return path != "admin/business" && path != "admin/branches";
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -416,6 +463,26 @@ html[data-theme="dark"][data-sidebar-collapsed="true"] .sidebar-badge-count {
             // پیام‌های اعلانات سامانه خوانده‌نشده برای این کاربر
             if (userId.HasValue)
             {
+                var memberships = await db.BranchMemberships
+                    .AsNoTracking()
+                    .Where(m => m.UserId == userId.Value && m.DeletedAt == null && m.Branch.DeletedAt == null && m.Branch.Business.DeletedAt == null)
+                    .Select(m => new
+                    {
+                        m.Role,
+                        BusinessPlanExpiresAt = m.Branch.Business.PlanExpiresAt,
+                        BranchPlanExpiresAt = m.Branch.PlanExpiresAt,
+                    })
+                    .ToListAsync();
+
+                canRenewExpiredPlan = memberships.Any(m => m.Role == AppRoles.Owner || m.Role == AppRoles.Manager);
+                if (!isPlatformAdmin && memberships.Count > 0)
+                {
+                    var now = DateTimeOffset.UtcNow;
+                    isPlanExpiredLock = memberships.All(m =>
+                        (m.BusinessPlanExpiresAt.HasValue && m.BusinessPlanExpiresAt.Value < now) ||
+                        (m.BranchPlanExpiresAt.HasValue && m.BranchPlanExpiresAt.Value < now));
+                }
+
                 var myBusiness = await db.BranchMemberships
                     .AsNoTracking()
                     .Where(m => m.UserId == userId.Value && (m.Role == AppRoles.Owner || m.Role == AppRoles.Manager))

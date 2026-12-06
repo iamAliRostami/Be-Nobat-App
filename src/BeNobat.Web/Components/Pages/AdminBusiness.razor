@@ -371,8 +371,14 @@ else
             </div>
         </fieldset>
 
+        @if (CurrentBusiness is not null && CurrentBusiness.IsPlanExpired && !IsPlatformAdmin)
+        {
+            <div class="auth-error" role="alert" style="margin-bottom:14px;">
+                اشتراک این کسب‌وکار منقضی شده است؛ تا زمان تمدید یا ارتقای پلن، سایر امکانات ویرایش غیرفعال است و تنها امکان تمدید اشتراک وجود دارد.
+            </div>
+        }
         <div class="row-actions" style="display:flex; justify-content:flex-end; gap:10px; margin-top:24px;">
-            <button type="submit" class="primary-button" disabled="@Saving">
+            <button type="submit" class="primary-button" disabled="@(Saving || (CurrentBusiness is not null && CurrentBusiness.IsPlanExpired && !IsPlatformAdmin))">
                 @(Saving ? "در حال ذخیره..." : "ذخیره تغییرات")
             </button>
         </div>

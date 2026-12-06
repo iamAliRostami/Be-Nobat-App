@@ -158,6 +158,31 @@ public static class ManagementEndpoints
     private static IResult Denied() => ApiResults.Error("forbidden", "You do not have permission for this operation.", StatusCodes.Status403Forbidden);
     private static IResult Invalid(string message) => ApiResults.Error("validation_failed", message);
     private static IResult Conflict(string message) => ApiResults.Error("conflict", message, StatusCodes.Status409Conflict);
+
+    private static async Task<IResult?> EnsureActivePlanForBusinessAsync(AppDbContext db, ApiScope scope, Guid businessId, CancellationToken ct)
+    {
+        if (scope.IsPlatform) return null;
+        var biz = await db.Businesses.IgnoreQueryFilters().AsNoTracking()
+            .Where(b => b.Id == businessId)
+            .Select(b => new { b.PlanExpiresAt })
+            .FirstOrDefaultAsync(ct);
+        if (biz is not null && biz.PlanExpiresAt.HasValue && biz.PlanExpiresAt.Value < DateTimeOffset.UtcNow)
+            return ApiResults.Error("plan_expired", "اشتراک کسب‌وکار منقضی شده است؛ لطفاً ابتدا اشتراک را تمدید کنید.", StatusCodes.Status403Forbidden);
+        return null;
+    }
+
+    private static async Task<IResult?> EnsureActivePlanForBranchAsync(AppDbContext db, ApiScope scope, Guid branchId, CancellationToken ct)
+    {
+        if (scope.IsPlatform) return null;
+        var info = await db.Branches.IgnoreQueryFilters().AsNoTracking()
+            .Where(b => b.Id == branchId)
+            .Select(b => new { BranchExpires = b.PlanExpiresAt, BusinessExpires = b.Business.PlanExpiresAt })
+            .FirstOrDefaultAsync(ct);
+        var now = DateTimeOffset.UtcNow;
+        if (info is not null && ((info.BusinessExpires.HasValue && info.BusinessExpires.Value < now) || (info.BranchExpires.HasValue && info.BranchExpires.Value < now)))
+            return ApiResults.Error("plan_expired", "اشتراک کسب‌وکار یا شعبه منقضی شده است؛ لطفاً ابتدا اشتراک را تمدید کنید.", StatusCodes.Status403Forbidden);
+        return null;
+    }
     private static bool Text(string? value, int max, bool required = false) =>
         (value?.Trim().Length ?? 0) <= max && (!required || !string.IsNullOrWhiteSpace(value));
     private static string Clean(string? value) => value?.Trim() ?? "";
@@ -540,6 +565,7 @@ public static class ManagementEndpoints
     private static async Task<IResult> UpdateBusiness(Guid id, ManagementBusinessInput input, AppDbContext db, ApiScope scope, CancellationToken ct)
     {
         if (!await scope.CanManageBusiness(id)) return Missing();
+        if (await EnsureActivePlanForBusinessAsync(db, scope, id, ct) is { } planErr) return planErr;
         if (input.FirstBranchWeeklyHours is not null || input.FirstBranchAddress is not null)
         {
             var branchId = await db.Branches.Where(b => b.BusinessId == id).OrderBy(b => b.CreatedAt).ThenBy(b => b.Id).Select(b => (Guid?)b.Id).FirstOrDefaultAsync(ct);
@@ -722,6 +748,7 @@ public static class ManagementEndpoints
         {
             if (!ValidBranch(input)) return Invalid("Provide a name, valid time zone and opening hours between 0 and 24.");
             if (!await scope.CanOwnBusiness(input.BusinessId)) return Missing();
+            if (await EnsureActivePlanForBusinessAsync(db, scope, input.BusinessId, ct) is { } planErr) return planErr;
             var item = new Branch { BusinessId = input.BusinessId, Name = Clean(input.Name), IsApproved = scope.IsPlatform, InviteCode = BranchInviteCode.Generate() }; ApplyBranch(item, input); WeeklySchedule.Replace(item, input.WeeklyHours ?? WeeklySchedule.Default()); db.Branches.Add(item);
             if (!scope.IsPlatform) db.BranchMemberships.Add(new BranchMembership { Branch = item, UserId = scope.UserId, Role = AppRoles.Owner });
             await db.SaveChangesAsync(ct);
@@ -735,6 +762,7 @@ public static class ManagementEndpoints
         if (!ValidBranch(input)) return Invalid("Provide a name, valid time zone and opening hours between 0 and 24.");
         var item = await StoredBranches(db, scope, true).Include(x => x.AvailabilityRules).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (item is null) return Missing();
+        if (await EnsureActivePlanForBranchAsync(db, scope, id, ct) is { } planErr) return planErr;
         if (item.BusinessId != input.BusinessId) return Invalid("A branch cannot be moved to another business.");
         ApplyBranch(item, input); if (input.WeeklyHours is not null) WeeklySchedule.Replace(item, input.WeeklyHours, r => db.AvailabilityRules.Add(r)); await db.SaveChangesAsync(ct); return Results.Ok(BranchDto(item));
     }
@@ -743,6 +771,7 @@ public static class ManagementEndpoints
     {
         var item = await StoredBranches(db, scope, true).Include(x => x.AvailabilityRules).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (item is null) return Missing();
+        if (await EnsureActivePlanForBranchAsync(db, scope, id, ct) is { } planErr) return planErr;
         var now = DateTimeOffset.UtcNow;
         if (!input.Active && await db.Appointments.IgnoreQueryFilters().AnyAsync(a => a.DeletedAt == null && a.BranchId == id &&
             (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed) && a.EndsAt >= now, ct))
@@ -791,6 +820,7 @@ public static class ManagementEndpoints
 
     private static async Task<IResult> CreateResource(ManagementResourceInput input, AppDbContext db, ApiScope scope, CancellationToken ct)
     {
+        if (await EnsureActivePlanForBranchAsync(db, scope, input.BranchId, ct) is { } planErr) return planErr;
         if (await ValidateResource(input, null, db, scope, ct) is { } error) return error;
         var item = new Resource { BranchId = input.BranchId, Name = Clean(input.Name), Kind = input.Kind, UserId = input.UserId };
         db.Resources.Add(item); await db.SaveChangesAsync(ct);
@@ -801,6 +831,7 @@ public static class ManagementEndpoints
     {
         var item = await ScopedResources(db, scope, true).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (item is null) return Missing();
+        if (await EnsureActivePlanForBranchAsync(db, scope, item.BranchId, ct) is { } planErr) return planErr;
         if (input.BranchId != item.BranchId) return Invalid("A resource cannot be moved to another branch.");
         if (await ValidateResource(input, id, db, scope, ct) is { } error) return error;
         var now = DateTimeOffset.UtcNow;
@@ -815,6 +846,7 @@ public static class ManagementEndpoints
     {
         var item = await ScopedResources(db, scope, true).SingleOrDefaultAsync(x => x.Id == id, ct);
         if (item is null) return Missing();
+        if (await EnsureActivePlanForBranchAsync(db, scope, item.BranchId, ct) is { } planErr) return planErr;
         var now = DateTimeOffset.UtcNow;
         if (await db.Appointments.AnyAsync(a => a.ResourceId == id &&
             (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed) && a.EndsAt >= now, ct))
@@ -1199,6 +1231,7 @@ public static class ManagementEndpoints
 
     private static async Task<IResult> CreateService(ManagementServiceInput input, AppDbContext db, ApiScope scope, CancellationToken ct)
     {
+        if (await EnsureActivePlanForBusinessAsync(db, scope, input.BusinessId, ct) is { } planErr) return planErr;
         if (await ValidateService(input, null, db, scope, ct) is { } error) return error;
         var item = new Service { BusinessId = input.BusinessId, Name = Clean(input.Name) }; ApplyService(item, input); db.Services.Add(item);
         await SetServiceAssignments(item, input, db, ct); await db.SaveChangesAsync(ct);
@@ -1210,6 +1243,7 @@ public static class ManagementEndpoints
         if (!await scope.CanManageService(id, ct)) return Missing();
         var item = await ScopedServices(db, scope, true).SingleOrDefaultAsync(s => s.Id == id, ct);
         if (item is null) return Missing();
+        if (await EnsureActivePlanForBusinessAsync(db, scope, item.BusinessId, ct) is { } planErr) return planErr;
         if (input.BusinessId != item.BusinessId) return Invalid("A service cannot be moved to another business.");
         if (await ValidateService(input, id, db, scope, ct) is { } error) return error;
         if (input.BranchId is Guid branch && item.Price != input.Price)
@@ -1226,6 +1260,7 @@ public static class ManagementEndpoints
         if (!await scope.CanManageService(id, ct)) return Missing();
         var item = await ScopedServices(db, scope, true).SingleOrDefaultAsync(s => s.Id == id, ct);
         if (item is null) return Missing();
+        if (await EnsureActivePlanForBusinessAsync(db, scope, item.BusinessId, ct) is { } planErr) return planErr;
         var now = DateTimeOffset.UtcNow;
         if (await db.Appointments.IgnoreQueryFilters().AnyAsync(a => a.DeletedAt == null && (a.ServiceId == id || a.Services.Any(s => s.ServiceId == id)) &&
             (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed) && a.EndsAt >= now, ct))
@@ -1360,6 +1395,7 @@ public static class ManagementEndpoints
 
     private static async Task<IResult> CreateAvailability(ManagementAvailabilityInput input, AppDbContext db, ApiScope scope, CancellationToken ct)
     {
+        if (await EnsureActivePlanForBusinessAsync(db, scope, input.BusinessId, ct) is { } planErr) return planErr;
         if (await ValidateAvailability(input, null, db, scope, ct) is { } error) return error;
         var item = new AvailabilityRule(); ApplyAvailability(item, input); db.AvailabilityRules.Add(item); await db.SaveChangesAsync(ct);
         return Results.Created($"/api/v1/admin/availability/{item.Id}", AvailabilityDto(item));
@@ -1369,6 +1405,7 @@ public static class ManagementEndpoints
     {
         var item = await ScopedAvailability(db, scope).SingleOrDefaultAsync(r => r.Id == id, ct);
         if (item is null) return Missing();
+        if (await EnsureActivePlanForBusinessAsync(db, scope, item.BusinessId, ct) is { } planErr) return planErr;
         if (!await CanEditAvailability(item, scope)) return Denied();
         if (input.BusinessId != item.BusinessId || input.BranchId != item.BranchId || input.ResourceId != item.ResourceId)
             return Invalid("An availability interval cannot be moved to another scope.");
@@ -1453,6 +1490,7 @@ public static class ManagementEndpoints
         if (!StrictEnum<AppointmentStatus>(input.Status, out var status)) return Invalid("The appointment status is invalid.");
         var item = await scope.Appointments().SingleOrDefaultAsync(a => a.Id == id, ct);
         if (item is null) return Missing();
+        if (await EnsureActivePlanForBranchAsync(db, scope, item.BranchId, ct) is { } planErr) return planErr;
         var now = DateTimeOffset.UtcNow;
         if (!BookingPolicy.CanTransition(item.Status, status, item.StartsAt, now)) return Conflict("This appointment status transition is not allowed.");
 
@@ -1487,6 +1525,7 @@ public static class ManagementEndpoints
 
         var branch = await scope.Branches(true).SingleOrDefaultAsync(b => b.Id == input.BranchId, ct);
         if (branch is null) return Missing();
+        if (await EnsureActivePlanForBranchAsync(db, scope, branch.Id, ct) is { } planErr) return planErr;
 
         var service = await db.Services.SingleOrDefaultAsync(s => s.Id == input.ServiceId && s.DeletedAt == null, ct);
         if (service is null) return Missing();
@@ -1581,6 +1620,7 @@ public static class ManagementEndpoints
         if (!StrictEnum<ReviewStatus>(input.Status, out var status) || !Text(input.ManagerReply, 2000)) return Invalid("Provide a valid review status and a reply of at most 2000 characters.");
         var item = await scope.Reviews().SingleOrDefaultAsync(r => r.Id == id, ct);
         if (item is null) return Missing();
+        if (await EnsureActivePlanForBusinessAsync(db, scope, item.BusinessId, ct) is { } planErr) return planErr;
         item.Status = status;
         if (input.ManagerReply is not null) item.ManagerReply = Clean(input.ManagerReply);
         item.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(ct);
@@ -1592,6 +1632,7 @@ public static class ManagementEndpoints
         if (!Text(input.ManagerReply, 2000)) return Invalid("A reply must have at most 2000 characters.");
         var item = await scope.Reviews().SingleOrDefaultAsync(r => r.Id == id, ct);
         if (item is null) return Missing();
+        if (await EnsureActivePlanForBusinessAsync(db, scope, item.BusinessId, ct) is { } planErr) return planErr;
         item.ManagerReply = Clean(input.ManagerReply);
         if (item.Status == ReviewStatus.Pending) item.Status = ReviewStatus.Published;
         item.UpdatedAt = DateTimeOffset.UtcNow; await db.SaveChangesAsync(ct);
