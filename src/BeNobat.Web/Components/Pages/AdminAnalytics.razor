@@ -1,3 +1,4 @@
+@using BeNobat.Web.Application
 @page "/admin/analytics"
 @attribute [Authorize(Policy = Policies.ManageAppointments)]
 @rendermode InteractiveServer
@@ -413,10 +414,7 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
     private async Task LoadAnalytics()
     {
         var apptQuery = await Access.AppointmentsAsync();
-        var query = apptQuery
-            .Include(a => a.Branch).ThenInclude(b => b.Business)
-            .Include(a => a.Resource)
-            .AsNoTracking();
+        var query = apptQuery.AsNoTracking();
 
         if (Guid.TryParse(BusinessFilter, out var bizId)) query = query.Where(a => a.Branch.BusinessId == bizId);
         if (Guid.TryParse(BranchFilter, out var brId)) query = query.Where(a => a.BranchId == brId);
@@ -428,7 +426,7 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
             query = query.Where(a => a.StartsAt >= cutoff && a.StartsAt <= DateTimeOffset.UtcNow);
         }
 
-        var appts = await query.ToListAsync();
+        var appts = await query.Select(AppointmentAnalyticsRow.Projection).ToListAsync();
 
         TotalCount = appts.Count;
         var completed = appts.Where(a => a.Status == AppointmentStatus.Completed).ToList();
@@ -469,10 +467,10 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
                     var first = kvp.Value.First();
                     return new StatItem(
                         kvp.Key,
-                        first.Resource?.Name ?? "نامشخص",
-                        first.Branch?.Name ?? "",
-                        first.Branch?.Name ?? "",
-                        first.Branch?.Business?.Name ?? "",
+                        first.ResourceName ?? "نامشخص",
+                        first.BranchName ?? "",
+                        first.BranchName ?? "",
+                        first.BusinessName ?? "",
                         kvp.Value.Count,
                         comp.Count,
                         comp.Sum(a => a.FinalPrice),
@@ -516,10 +514,10 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
                     var first = kvp.Value.First();
                     return new StatItem(
                         kvp.Key,
-                        first.Branch?.Name ?? "نامشخص",
-                        first.Branch?.Business?.Name ?? "",
-                        first.Branch?.Name ?? "نامشخص",
-                        first.Branch?.Business?.Name ?? "",
+                        first.BranchName ?? "نامشخص",
+                        first.BusinessName ?? "",
+                        first.BranchName ?? "نامشخص",
+                        first.BusinessName ?? "",
                         kvp.Value.Count,
                         comp.Count,
                         comp.Sum(a => a.FinalPrice),
@@ -533,7 +531,7 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
             .ToList();
 
         // Business Breakdown - aggregated by Business ID
-        var apptsByBiz = appts.GroupBy(a => a.Branch.BusinessId).ToDictionary(g => g.Key, g => g.ToList());
+        var apptsByBiz = appts.GroupBy(a => a.BusinessId).ToDictionary(g => g.Key, g => g.ToList());
         var bizList = FilterBusinesses.ToList();
         var listedBizIds = bizList.Select(b => b.Id).ToHashSet();
 
@@ -563,10 +561,10 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
                     var first = kvp.Value.First();
                     return new StatItem(
                         kvp.Key,
-                        first.Branch?.Business?.Name ?? "نامشخص",
+                        first.BusinessName ?? "نامشخص",
                         "",
                         "",
-                        first.Branch?.Business?.Name ?? "نامشخص",
+                        first.BusinessName ?? "نامشخص",
                         kvp.Value.Count,
                         comp.Count,
                         comp.Sum(a => a.FinalPrice),
@@ -583,11 +581,12 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
         var tehran = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran");
         var nowTehran = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, tehran).Date;
         var minDate = nowTehran.AddDays(-13);
+        var appointmentsByDay = appts.ToLookup(a => TimeZoneInfo.ConvertTime(a.StartsAt, tehran).Date);
         DailyTrend = Enumerable.Range(0, 14)
             .Select(i => minDate.AddDays(i))
             .Select(d =>
             {
-                var dayAppts = appts.Where(a => TimeZoneInfo.ConvertTime(a.StartsAt, tehran).Date == d).ToList();
+                var dayAppts = appointmentsByDay[d].ToList();
                 var dayComp = dayAppts.Where(a => a.Status == AppointmentStatus.Completed).ToList();
                 var jDate = LocalizedDate.DayAndMonth(DateOnly.FromDateTime(d), "fa");
                 return new DayTrendItem(

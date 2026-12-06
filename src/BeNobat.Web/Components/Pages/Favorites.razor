@@ -1,3 +1,4 @@
+@using BeNobat.Web.Application
 @page "/favorites"
 @layout Layout.PublicLayout
 @rendermode InteractiveServer
@@ -25,9 +26,9 @@
                 @foreach (var business in Items)
                 {
                     <BusinessCard @key="business.Id" Id="@business.Id" Name="@business.Name" Category="@business.Category" City="@business.City"
-                                  Location="@(business.Branches.FirstOrDefault()?.Address ?? business.City)"
-                                  Rating="@Rating(business)" ReviewCount="@business.Reviews.Count"
-                                  HeaderUrl="@(business.HeaderContentType != null || business.HeaderData != null ? $"/media/business/{business.Id}/header" : null)"
+                                  Location="@(business.Address)"
+                                  Rating="@Rating(business)" ReviewCount="@business.ReviewCount"
+                                  HeaderUrl="@(business.HasHeader ? $"/media/business/{business.Id}/header" : null)"
                                   ReturnUrl="/favorites" UserId="@UserId" IsFavorite="true"
                                   OnToggled="@(isFavorite => OnToggled(business.Id, isFavorite))" />
                 }
@@ -37,7 +38,7 @@
 </div>
 
 @code {
-    private List<Business> Items = [];
+    private List<BusinessCardData> Items = [];
     private Guid? UserId;
     private string DisplayName = "";
     private string Email = "";
@@ -58,19 +59,16 @@
         Email = profile?.Email ?? "";
         AvatarContentType = profile?.AvatarContentType;
         ConcurrencyStamp = profile?.ConcurrencyStamp;
-        var favorites = await FavoritesQuery(db, userId).ToListAsync();
-        Items = favorites.Select(x => x.Business).ToList();
+        Items = await FavoritesQuery(db, userId).ToListAsync();
         Loaded = true;
     }
 
-    // Load the favorite's navigation graph before projecting to businesses.
-    // EF cannot apply collection Includes after selecting a navigation entity.
-    private static IQueryable<FavoriteBusiness> FavoritesQuery(AppDbContext db, Guid userId) =>
+    private static IQueryable<BusinessCardData> FavoritesQuery(AppDbContext db, Guid userId) =>
         db.FavoriteBusinesses.AsNoTracking()
             .Where(x => x.UserId == userId && x.Business.DeletedAt == null)
-            .Include(x => x.Business).ThenInclude(x => x.Branches)
-            .Include(x => x.Business).ThenInclude(x => x.Reviews.Where(r => r.Status == ReviewStatus.Published))
-            .OrderByDescending(x => x.CreatedAt);
+            .OrderByDescending(x => x.CreatedAt).ThenBy(x => x.Id)
+            .Select(x => x.Business)
+            .Select(BusinessCardData.Projection);
 
     // کارتی که از علاقه‌مندی‌ها برداشته شد، بلافاصله از همین صفحه حذف می‌شود.
     private void OnToggled(Guid businessId, bool isFavorite)
@@ -78,7 +76,7 @@
         if (!isFavorite) Items.RemoveAll(x => x.Id == businessId);
     }
 
-    private string Rating(Business business) => business.Reviews.Count == 0
+    private string Rating(BusinessCardData business) => business.ReviewCount == 0
         ? "—"
-        : LocalizedDate.FormatNumber(Math.Round(business.Reviews.Average(x => x.Rating), 1), UiLocale.Language, "0.0");
+        : LocalizedDate.FormatNumber(Math.Round(business.AverageRating ?? 0, 1), UiLocale.Language, "0.0");
 }

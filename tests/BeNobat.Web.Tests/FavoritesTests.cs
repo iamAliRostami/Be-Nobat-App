@@ -1,4 +1,5 @@
 using System.Data;
+using BeNobat.Web.Application;
 using System.Reflection;
 using BeNobat.Web.Components.Pages;
 using BeNobat.Web.Domain;
@@ -16,7 +17,7 @@ public sealed class FavoritesTests
         using var db = new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql("Host=localhost;Database=unused").Options);
         var userId = Guid.NewGuid();
-        var query = (IQueryable<FavoriteBusiness>)typeof(Favorites)
+        var query = (IQueryable<BusinessCardData>)typeof(Favorites)
             .GetMethod("FavoritesQuery", BindingFlags.Static | BindingFlags.NonPublic)!
             .Invoke(null, new object[] { db, userId })!;
 
