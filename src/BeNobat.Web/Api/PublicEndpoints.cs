@@ -15,7 +15,8 @@ public static class PublicEndpoints
         b.AvatarData != null ? $"/media/business/{b.Id}/avatar" : null,
         b.HeaderData != null ? $"/media/business/{b.Id}/header" : null,
         b.DepositPercentage, b.DepositCardNumber, b.DepositIban, b.DepositAccountHolder, null,
-        b.Telegram, b.Instagram, b.WhatsApp, b.Eitaa, b.Bale, b.Rubika, b.LinkedIn, b.Twitter, b.Aparat, b.Website);
+        b.Telegram, b.Instagram, b.WhatsApp, b.Eitaa, b.Bale, b.Rubika, b.LinkedIn, b.Twitter, b.Aparat, b.Website,
+        b.PlanExpiresAt != null && b.PlanExpiresAt < DateTimeOffset.UtcNow);
     public static RouteGroupBuilder MapPublicEndpoints(this RouteGroupBuilder root)
     {
         root.MapGet("/categories", async (AppDbContext db, CancellationToken ct) => Results.Ok(new { items = await db.CategoryDefinitions.AsNoTracking().Where(c => c.IsActive).OrderBy(c => c.SortOrder).ThenBy(c => c.Name).Select(c => new { c.Id, c.Name, kind = c.Kind.ToString(), c.SortOrder }).ToListAsync(ct) })).AllowAnonymous();
@@ -55,7 +56,7 @@ public static class PublicEndpoints
             var services = await db.Services.AsNoTracking().Where(s => s.BusinessId == businessId && s.DeletedAt == null && s.BranchServices.Any(bs => bs.DeletedAt == null && bs.Branch.DeletedAt == null && bs.Branch.IsActive && bs.Branch.IsApproved)).OrderBy(s => s.SortOrder).ThenBy(s => s.Name).Select(s => new ServiceDto(s.Id, s.BusinessId, s.Name, s.Description, s.DurationMinutes, s.Price, s.Currency, s.SortOrder)).ToListAsync(ct);
             var reviews = await PublicReviews(db, businessId).OrderByDescending(r => r.CreatedAt).Take(20).Select(r => new PublicReviewDto(r.Id, r.Rating, r.Comment, r.ManagerReply, r.Customer.DisplayName, r.CreatedAt)).ToListAsync(ct);
             var gallery = await db.BusinessGalleryItems.AsNoTracking().Where(g => g.BusinessId == businessId).OrderBy(g => g.SortOrder).Select(g => new GalleryItemDto(g.Id, g.Caption, g.SortOrder, $"/media/business/gallery/{g.Id}")).ToListAsync(ct);
-            return Results.Ok(new BusinessDetailDto(business.Id, business.Name, business.Slug, business.Category, business.City, business.Description, business.RequiresApproval, business.BranchCount, business.ServiceCount, business.Rating, business.ReviewCount, branches, services, reviews, business.AvatarUrl, business.HeaderUrl, business.DepositPercentage, business.DepositCardNumber, business.DepositIban, business.DepositAccountHolder, gallery, business.Telegram, business.Instagram, business.WhatsApp, business.Eitaa, business.Bale, business.Rubika, business.LinkedIn, business.Twitter, business.Aparat, business.Website));
+            return Results.Ok(new BusinessDetailDto(business.Id, business.Name, business.Slug, business.Category, business.City, business.Description, business.RequiresApproval, business.BranchCount, business.ServiceCount, business.Rating, business.ReviewCount, branches, services, reviews, business.AvatarUrl, business.HeaderUrl, business.DepositPercentage, business.DepositCardNumber, business.DepositIban, business.DepositAccountHolder, gallery, business.Telegram, business.Instagram, business.WhatsApp, business.Eitaa, business.Bale, business.Rubika, business.LinkedIn, business.Twitter, business.Aparat, business.Website, business.IsPlanExpired));
         }).AllowAnonymous();
         root.MapGet("/businesses/by-slug/{slug}", async (string slug, AppDbContext db, CancellationToken ct) =>
         {
@@ -67,7 +68,7 @@ public static class PublicEndpoints
             var services = await db.Services.AsNoTracking().Where(s => s.BusinessId == actualId && s.DeletedAt == null && s.BranchServices.Any(bs => bs.DeletedAt == null && bs.Branch.DeletedAt == null && bs.Branch.IsActive && bs.Branch.IsApproved)).OrderBy(s => s.SortOrder).ThenBy(s => s.Name).Select(s => new ServiceDto(s.Id, s.BusinessId, s.Name, s.Description, s.DurationMinutes, s.Price, s.Currency, s.SortOrder)).ToListAsync(ct);
             var reviews = await PublicReviews(db, actualId).OrderByDescending(r => r.CreatedAt).Take(20).Select(r => new PublicReviewDto(r.Id, r.Rating, r.Comment, r.ManagerReply, r.Customer.DisplayName, r.CreatedAt)).ToListAsync(ct);
             var gallery = await db.BusinessGalleryItems.AsNoTracking().Where(g => g.BusinessId == actualId).OrderBy(g => g.SortOrder).Select(g => new GalleryItemDto(g.Id, g.Caption, g.SortOrder, $"/media/business/gallery/{g.Id}")).ToListAsync(ct);
-            return Results.Ok(new BusinessDetailDto(business.Id, business.Name, business.Slug, business.Category, business.City, business.Description, business.RequiresApproval, business.BranchCount, business.ServiceCount, business.Rating, business.ReviewCount, branches, services, reviews, business.AvatarUrl, business.HeaderUrl, business.DepositPercentage, business.DepositCardNumber, business.DepositIban, business.DepositAccountHolder, gallery, business.Telegram, business.Instagram, business.WhatsApp, business.Eitaa, business.Bale, business.Rubika, business.LinkedIn, business.Twitter, business.Aparat, business.Website));
+            return Results.Ok(new BusinessDetailDto(business.Id, business.Name, business.Slug, business.Category, business.City, business.Description, business.RequiresApproval, business.BranchCount, business.ServiceCount, business.Rating, business.ReviewCount, branches, services, reviews, business.AvatarUrl, business.HeaderUrl, business.DepositPercentage, business.DepositCardNumber, business.DepositIban, business.DepositAccountHolder, gallery, business.Telegram, business.Instagram, business.WhatsApp, business.Eitaa, business.Bale, business.Rubika, business.LinkedIn, business.Twitter, business.Aparat, business.Website, business.IsPlanExpired));
         }).AllowAnonymous();
         root.MapGet("/businesses/{businessId:guid}/reviews", async (Guid businessId, AppDbContext db, int? page, int? pageSize, CancellationToken ct) =>
         {
@@ -322,7 +323,8 @@ public sealed record BusinessDetailDto(
     int? DepositPercentage = null, string? DepositCardNumber = null, string? DepositIban = null, string? DepositAccountHolder = null,
     IReadOnlyList<GalleryItemDto>? Gallery = null,
     string? Telegram = null, string? Instagram = null, string? WhatsApp = null, string? Eitaa = null, string? Bale = null,
-    string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null);
+    string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null,
+    bool IsPlanExpired = false);
 public sealed record AppUpdateCheckDto(
     bool HasUpdate,
     bool IsForceUpdate,

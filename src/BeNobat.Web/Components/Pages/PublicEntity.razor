@@ -75,7 +75,10 @@
             <div class="directory-hero-actions">
                 @if (BusinessIdForBooking is Guid businessId)
                 {
-                    <a class="primary-button action-primary" href="@BookingHref(businessId)">رزرو نوبت</a>
+                    @if (!IsBusinessPlanExpired)
+                    {
+                        <a class="primary-button action-primary" href="@BookingHref(businessId)">رزرو نوبت</a>
+                    }
 
                     <a class="outline-button action-app" href="@AppDeepLink(businessId)" title="باز کردن مستقیم در اپلیکیشن به‌نوبت">
                         <span aria-hidden="true">📱</span><span>باز کردن در اپ</span>
@@ -93,6 +96,13 @@
             </div>
 
         </header>
+
+        @if (IsBusinessPlanExpired)
+        {
+            <div class="auth-error" role="alert" style="margin: 12px 0;">
+                این کسب‌وکار فعلاً در دسترس نیست و امکان ثبت نوبت آنلاین ندارد.
+            </div>
+        }
 
 
 
@@ -491,6 +501,7 @@
     private double? BranchLatitude, BranchLongitude;
 
     private Guid? BusinessIdForBooking;
+    private bool IsBusinessPlanExpired;
 
     private string CurrentPath = "/";
 
@@ -568,7 +579,7 @@
         Title = Subtitle = SubtitleCategory = Description = KindLabel = BookingQuery = "";
         AvatarUrl = HeaderUrl = null; Gallery = []; ActiveLightboxItem = null;
 
-        BusinessIdForBooking = null; CurrentPath = "/"; PublishedReviewCount = 0; Average = 0;
+        BusinessIdForBooking = null; IsBusinessPlanExpired = false; CurrentPath = "/"; PublishedReviewCount = 0; Average = 0;
         CanManageMedia = false;
 
         await using var db = await DbFactory.CreateDbContextAsync();
@@ -617,7 +628,7 @@
         if (item is null) { NotFound = true; return; }
         CanManageMedia = await Access.CanManageBusinessMediaAsync(id);
 
-        Title = item.Name; SubtitleCategory = item.Category; Subtitle = item.City; Description = item.Description; KindLabel = "کسب‌وکار"; Icon = "ب"; BusinessIdForBooking = id; CurrentPath = $"/business/{id}"; if (BranchQuery is Guid branchFilter) { BookingQuery = $"&branch={branchFilter}"; }
+        Title = item.Name; SubtitleCategory = item.Category; Subtitle = item.City; Description = item.Description; KindLabel = "کسب‌وکار"; Icon = "ب"; BusinessIdForBooking = id; IsBusinessPlanExpired = item.IsPlanExpired; CurrentPath = $"/business/{id}"; if (BranchQuery is Guid branchFilter) { BookingQuery = $"&branch={branchFilter}"; }
 
         Branches = (await db.Branches.AsNoTracking().Where(x => x.BusinessId == id && x.IsApproved).OrderBy(x => x.Name).ToListAsync()).Select(x => new LinkItem(x.Name, x.Address, $"/branch/{x.Id}")).ToList();
 
@@ -654,7 +665,7 @@
 
         var hours = $"ساعت کاری {LocalizedDate.FormatNumber(item.OpenHour, UiLocale.Language)}:۰۰ تا {LocalizedDate.FormatNumber(item.CloseHour, UiLocale.Language)}:۰۰";
 
-        Title = item.Name; Subtitle = string.IsNullOrWhiteSpace(item.Address) ? item.Business.Name : item.Address; Metadata = [hours]; KindLabel = "شعبه"; Icon = "⌖"; BusinessIdForBooking = item.BusinessId; CurrentPath = $"/branch/{id}";
+        Title = item.Name; Subtitle = string.IsNullOrWhiteSpace(item.Address) ? item.Business.Name : item.Address; Metadata = [hours]; KindLabel = "شعبه"; Icon = "⌖"; BusinessIdForBooking = item.BusinessId; IsBusinessPlanExpired = item.Business.IsPlanExpired || item.IsPlanExpired; CurrentPath = $"/branch/{id}";
         if (!string.IsNullOrWhiteSpace(item.Phone)) { Metadata.Add($"تلفن: {item.Phone}"); }
         BranchLatitude = item.Latitude; BranchLongitude = item.Longitude;
 
@@ -686,7 +697,7 @@
         if (item is null) { NotFound = true; return; }
         CanManageMedia = await Access.CanManageResourceMediaAsync(id);
 
-        Title = item.Name; Subtitle = $"{item.Branch.Name} · {item.Branch.Business.Name}"; KindLabel = "ارائه‌دهنده"; Icon = "◎"; BusinessIdForBooking = item.Branch.BusinessId; CurrentPath = $"/provider/{id}";
+        Title = item.Name; Subtitle = $"{item.Branch.Name} · {item.Branch.Business.Name}"; KindLabel = "ارائه‌دهنده"; Icon = "◎"; BusinessIdForBooking = item.Branch.BusinessId; IsBusinessPlanExpired = item.Branch.Business.IsPlanExpired || item.Branch.IsPlanExpired; CurrentPath = $"/provider/{id}";
 
         BookingQuery = $"&branch={item.BranchId}&provider={id}";
 
@@ -715,7 +726,7 @@
         if (item is null) { NotFound = true; return; }
         CanManageMedia = false;
 
-        Title = item.Name; Subtitle = item.Business.Name; Description = item.Description; Metadata = [ServiceMetadata(item.DurationMinutes, item.Price)]; KindLabel = "خدمت"; Icon = "✦"; BusinessIdForBooking = item.BusinessId; CurrentPath = $"/service/{id}";
+        Title = item.Name; Subtitle = item.Business.Name; Description = item.Description; Metadata = [ServiceMetadata(item.DurationMinutes, item.Price)]; KindLabel = "خدمت"; Icon = "✦"; BusinessIdForBooking = item.BusinessId; IsBusinessPlanExpired = item.Business.IsPlanExpired; CurrentPath = $"/service/{id}";
 
         BookingQuery = $"&service={id}";
 
