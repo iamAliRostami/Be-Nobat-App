@@ -600,7 +600,12 @@ public static class ManagementEndpoints
         return Results.Ok(BusinessDto(item));
     }
 
-    private static Task<IResult> DeleteBusiness(Guid id, AppDbContext db, CancellationToken ct) => SetBusinessActive(id, new(false), db, ct);
+    private static Task<IResult> DeleteBusiness(Guid id, AppDbContext db, UserManager<AppUser> users, CancellationToken ct) =>
+        Atomic(db, async () =>
+        {
+            var deleted = await BusinessDeletionService.DeletePermanentlyAsync(db, users, id, ct);
+            return deleted ? Results.NoContent() : Missing();
+        }, ct);
 
     // IgnoreQueryFilters is bounded by active parents and current, non-deleted memberships.
     // This permits a manager to reactivate their branch without exposing another tenant.

@@ -173,6 +173,27 @@ public sealed class AdministrationGraphIntegrationTests
         Assert.False(await api.Reviews().AnyAsync(r => r.Id == fixture.Incoming.Id, TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task Hard_deleting_business_removes_business_graph_and_preserves_owner_account()
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        var db = fixture.Db;
+        var ct = TestContext.Current.CancellationToken;
+
+        var deleted = await BeNobat.Web.Application.BusinessDeletionService.DeletePermanentlyAsync(db, null, fixture.Business.Id, ct);
+        Assert.True(deleted);
+
+        Assert.False(await db.Businesses.IgnoreQueryFilters().AnyAsync(b => b.Id == fixture.Business.Id, ct));
+        Assert.False(await db.Branches.IgnoreQueryFilters().AnyAsync(b => b.Id == fixture.Branch.Id, ct));
+        Assert.False(await db.Services.IgnoreQueryFilters().AnyAsync(s => s.Id == fixture.Service.Id, ct));
+        Assert.False(await db.Appointments.IgnoreQueryFilters().AnyAsync(a => a.Id == fixture.Appointment.Id, ct));
+        Assert.False(await db.BranchMemberships.IgnoreQueryFilters().AnyAsync(m => m.Id == fixture.OwnerMembership.Id, ct));
+
+        var owner = await db.Users.SingleOrDefaultAsync(u => u.Id == fixture.Owner.Id, ct);
+        Assert.NotNull(owner);
+        Assert.Null(owner.LockoutEnd);
+    }
+
     private static async Task AssertStaffHiddenAsync(Fixture fixture)
     {
         Assert.False(await fixture.Db.Resources.AnyAsync(r => r.Id == fixture.Staff.Id, TestContext.Current.CancellationToken));

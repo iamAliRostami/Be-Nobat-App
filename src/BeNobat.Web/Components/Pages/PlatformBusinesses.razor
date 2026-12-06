@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = Policies.ManagePlatform)]
 @rendermode InteractiveServer
 @using System.Text
+@using BeNobat.Web.Application
 @inject IDbContextFactory<AppDbContext> DbFactory
 @inject IServiceScopeFactory ScopeFactory
 @inject AdminAccessScope Access
@@ -39,7 +40,7 @@
                 <span><a class="entity-link" href="@($"/platform?city={Uri.EscapeDataString(item.City)}")">@item.City</a></span>
                 <span><a class="entity-link" href="@($"/admin/branches?businessId={item.Id}")">@item.Branches.Count@(item.Branches.Count == 0 ? " (بدون شعبه؛ در سایت نمایش داده نمی‌شود)" : "")</a></span>
                 <span><em class="status @(item.DeletedAt is null ? "confirmed" : "cancelled")">@(item.DeletedAt is null ? "فعال" : "تعلیق")</em></span>
-                <span class="inline-actions"><button type="button" class="action-secondary" @onclick="() => Edit(item)">ویرایش</button><button type="button" class="@(item.DeletedAt is null ? "action-danger" : "action-success")" @onclick="() => Toggle(item)">@(item.DeletedAt is null ? "تعلیق" : "فعال‌سازی")</button></span>
+                <span class="inline-actions"><button type="button" class="action-secondary" @onclick="() => Edit(item)">ویرایش</button><button type="button" class="@(item.DeletedAt is null ? "action-danger" : "action-success")" @onclick="() => Toggle(item)">@(item.DeletedAt is null ? "تعلیق" : "فعال‌سازی")</button><button type="button" class="action-danger" @onclick="() => PromptDelete(item)">حذف</button></span>
             </div>
         }
     </div>
@@ -233,6 +234,33 @@
     </div>
 }
 
+@if (DeletingBusiness is not null)
+{
+    <div class="modal-backdrop" @onclick="CancelDelete">
+        <div class="form-modal" style="max-width:460px;" @onclick:stopPropagation>
+            <div class="modal-header">
+                <div>
+                    <h2>حذف دائمی کسب‌وکار</h2>
+                    <p class="modal-subtitle">@DeletingBusiness.Name</p>
+                </div>
+                <button type="button" class="close-button" aria-label="بستن پنجره" title="بستن" @onclick="CancelDelete">×</button>
+            </div>
+            <div class="modal-body">
+                <p style="font-size:13.5px; line-height:1.7; color:var(--on-surface);">
+                    آیا از حذف کامل کسب‌وکار <b>«@DeletingBusiness.Name»</b> مطمئن هستید؟
+                    <br />تمام شعب، خدمات، نوبت‌ها و نظرات این کسب‌وکار حذف خواهند شد، اما <b>حساب کاربری مالک و اعضا فعال و دست‌نخورده باقی می‌ماند</b>.
+                </p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="action-secondary" @onclick="CancelDelete">انصراف</button>
+                <button type="button" class="action-danger" disabled="@Saving" @onclick="ConfirmDelete">
+                    @(Saving ? "در حال حذف..." : "حذف دائمی")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
 @code {
     private List<Business> Items = [];
     private List<string> CategoryNames = [];
@@ -250,6 +278,7 @@
     private bool Saving;
     private Guid? EditingId;
     private BusinessInput Form = new();
+    private Business? DeletingBusiness;
     private string? Error;
     private string? Message;
 
@@ -571,6 +600,50 @@
             await Load();
         }
         finally { Saving = false; }
+    }
+
+    private void PromptDelete(Business x)
+    {
+        if (Saving) return;
+        DeletingBusiness = x;
+        Error = null;
+    }
+
+    private void CancelDelete()
+    {
+        DeletingBusiness = null;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        if (DeletingBusiness is null || Saving || !await EnsureAccess()) return;
+        Saving = true;
+        try
+        {
+            await using var identityScope = ScopeFactory.CreateAsyncScope();
+            var db = identityScope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var users = identityScope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var deleted = await BusinessDeletionService.DeletePermanentlyAsync(db, users, DeletingBusiness.Id);
+            if (!deleted)
+            {
+                Error = "کسب‌وکار پیدا نشد؛ فهرست را تازه کنید.";
+                return;
+            }
+            await transaction.CommitAsync();
+            Message = $"کسب‌وکار «{DeletingBusiness.Name}» حذف شد (حساب کاربری مالک دست‌نخورده باقی ماند).";
+            Error = null;
+            DeletingBusiness = null;
+            await Load();
+        }
+        catch (Exception ex)
+        {
+            Error = "خطا در حذف کسب‌وکار: " + ex.Message;
+        }
+        finally
+        {
+            Saving = false;
+        }
     }
 
     private void Close() { ShowForm = false; Error = null; }
