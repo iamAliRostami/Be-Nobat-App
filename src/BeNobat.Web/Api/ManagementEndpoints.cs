@@ -463,7 +463,7 @@ public static class ManagementEndpoints
         Text(input.Category, 100, true) && Text(input.City, 100, true) && Text(input.Description, 5000) &&
         Text(input.FirstBranchName, 200) && Text(input.FirstBranchAddress, 1000) && WeeklySchedule.Validate(input.FirstBranchWeeklyHours) == null && CancellationPolicy.IsValid(input.CancellationNoticeMinutes) && (string.IsNullOrWhiteSpace(input.Slug) || Regex.IsMatch(input.Slug.Trim(), "^[a-z0-9]+(-[a-z0-9]+)*$"));
 
-    private static void ApplyBusiness(Business x, ManagementBusinessInput input, string slug)
+    private static void ApplyBusiness(Business x, ManagementBusinessInput input, string slug, bool isPlatform = false)
     {
         x.Name = Clean(input.Name);
         x.Slug = slug;
@@ -496,6 +496,19 @@ public static class ManagementEndpoints
         if (input.Twitter is not null) x.Twitter = string.IsNullOrWhiteSpace(input.Twitter) ? null : input.Twitter.Trim();
         if (input.Aparat is not null) x.Aparat = string.IsNullOrWhiteSpace(input.Aparat) ? null : input.Aparat.Trim();
         if (input.Website is not null) x.Website = string.IsNullOrWhiteSpace(input.Website) ? null : input.Website.Trim();
+        if (isPlatform)
+        {
+            if (!string.IsNullOrWhiteSpace(input.PlanType))
+            {
+                x.PlanType = input.PlanType.Trim();
+                x.PlanStartedAt ??= DateTimeOffset.UtcNow;
+            }
+            if (input.PlanExpiresAt.HasValue)
+            {
+                x.PlanExpiresAt = input.PlanExpiresAt.Value;
+                x.PlanStartedAt ??= DateTimeOffset.UtcNow;
+            }
+        }
         x.UpdatedAt = DateTimeOffset.UtcNow;
     }
 
@@ -513,8 +526,8 @@ public static class ManagementEndpoints
                 if (owner is null || (owner.LockoutEnabled && owner.LockoutEnd > DateTimeOffset.UtcNow)) return Invalid("The owner account does not exist.");
             }
             var business = new Business { Name = Clean(input.Name) };
-            ApplyBusiness(business, input, slug);
-            var branch = new Branch { Business = business, BusinessId = business.Id, Name = string.IsNullOrWhiteSpace(input.FirstBranchName) ? "شعبه مرکزی" : Clean(input.FirstBranchName), Address = Clean(input.FirstBranchAddress), OpenHour = 8, CloseHour = 20 };
+            ApplyBusiness(business, input, slug, isPlatform: true);
+            var branch = new Branch { Business = business, BusinessId = business.Id, Name = string.IsNullOrWhiteSpace(input.FirstBranchName) ? "شعبه مرکزی" : Clean(input.FirstBranchName), Address = Clean(input.FirstBranchAddress), OpenHour = 8, CloseHour = 20, PlanType = business.PlanType, PlanStartedAt = business.PlanStartedAt, PlanExpiresAt = business.PlanExpiresAt };
             WeeklySchedule.Replace(branch, input.FirstBranchWeeklyHours ?? WeeklySchedule.Default());
             db.Businesses.Add(business); db.Branches.Add(branch);
             if (owner is not null) db.BranchMemberships.Add(new BranchMembership { Branch = branch, UserId = owner.Id, Role = AppRoles.Owner });
@@ -558,7 +571,21 @@ public static class ManagementEndpoints
             if (input.FirstBranchAddress is not null) branch.Address = Clean(input.FirstBranchAddress);
             if (input.FirstBranchWeeklyHours is not null) WeeklySchedule.Replace(branch, input.FirstBranchWeeklyHours, r => db.AvailabilityRules.Add(r));
         }
-        ApplyBusiness(item, input, slug); await db.SaveChangesAsync(ct); return Results.Ok(BusinessDto(item));
+        ApplyBusiness(item, input, slug, isPlatform: archived);
+        if (archived && (!string.IsNullOrWhiteSpace(input.PlanType) || input.PlanExpiresAt.HasValue))
+        {
+            var bizBranches = await db.Branches.IgnoreQueryFilters()
+                .Where(b => b.BusinessId == item.Id && b.DeletedAt == null)
+                .ToListAsync(ct);
+            foreach (var b in bizBranches)
+            {
+                if (!string.IsNullOrWhiteSpace(input.PlanType)) b.PlanType = item.PlanType;
+                if (input.PlanExpiresAt.HasValue) b.PlanExpiresAt = item.PlanExpiresAt;
+                b.PlanStartedAt ??= item.PlanStartedAt;
+                b.UpdatedAt = DateTimeOffset.UtcNow;
+            }
+        }
+        await db.SaveChangesAsync(ct); return Results.Ok(BusinessDto(item));
     }
 
     private static async Task<IResult> SetBusinessActive(Guid id, ManagementActiveInput input, AppDbContext db, CancellationToken ct)
@@ -2012,13 +2039,71 @@ public static class ManagementEndpoints
         return Results.Ok(new ApiPage<BusinessRequestDto>(items, p, size, total));
     }
 
-    private static async Task<IResult> ApproveBusinessRequest(Guid id, AppDbContext db, UserManager<AppUser> users, CancellationToken ct)
+    private static async Task<IResult> ApproveBusinessRequest(Guid id, HttpRequest httpRequest, AppDbContext db, UserManager<AppUser> users, CancellationToken ct)
     {
+        ApproveBusinessRequestInput? input = null;
+        if (httpRequest.ContentLength is > 0)
+        {
+            try { input = await httpRequest.ReadFromJsonAsync<ApproveBusinessRequestInput>(ct); } catch { }
+        }
+
         return await Atomic(db, async () =>
         {
             var req = await db.BusinessRequests.Include(r => r.User).SingleOrDefaultAsync(r => r.Id == id, ct);
             if (req is null) return Missing();
             if (req.Status != BusinessRequestStatus.Pending) return Conflict("این درخواست قبلاً تعیین وضعیت شده است.");
+
+            var now = DateTimeOffset.UtcNow;
+            var planType = !string.IsNullOrWhiteSpace(input?.PlanType)
+                ? input!.PlanType!.Trim()
+                : (string.IsNullOrWhiteSpace(req.PlanType) ? "Trial7Days" : req.PlanType);
+            var durationMonths = planType switch
+            {
+                "Monthly" => 1,
+                "Quarterly" => 3,
+                "SemiAnnual" => 6,
+                "Annual" => 12,
+                "Trial7Days" => 0,
+                _ => req.PlanDurationMonths > 0 ? req.PlanDurationMonths : 1
+            };
+            req.PlanType = planType;
+            req.PlanDurationMonths = durationMonths;
+
+            if (req.ApprovedBusinessId.HasValue)
+            {
+                var existingBusiness = await db.Businesses.Include(b => b.Branches)
+                    .FirstOrDefaultAsync(b => b.Id == req.ApprovedBusinessId.Value, ct);
+                if (existingBusiness is not null)
+                {
+                    var baseDate = existingBusiness.PlanExpiresAt.HasValue && existingBusiness.PlanExpiresAt.Value > now
+                        ? existingBusiness.PlanExpiresAt.Value
+                        : now;
+                    existingBusiness.PlanType = planType;
+                    existingBusiness.PlanStartedAt ??= now;
+                    existingBusiness.PlanExpiresAt = planType == "Trial7Days"
+                        ? baseDate.AddDays(7)
+                        : baseDate.AddMonths(durationMonths > 0 ? durationMonths : 1);
+                    existingBusiness.UpdatedAt = now;
+
+                    foreach (var br in existingBusiness.Branches)
+                    {
+                        br.PlanType = planType;
+                        br.PlanStartedAt ??= existingBusiness.PlanStartedAt;
+                        br.PlanExpiresAt = existingBusiness.PlanExpiresAt;
+                        if (!br.DeletedAt.HasValue) br.IsActive = true;
+                        br.UpdatedAt = now;
+                    }
+
+                    req.Status = BusinessRequestStatus.Approved;
+                    req.UpdatedAt = now;
+                    await db.SaveChangesAsync(ct);
+                    return Results.Ok(ToBusinessRequestDto(req, null, null, null));
+                }
+            }
+
+            var expiresAt = planType == "Trial7Days"
+                ? now.AddDays(7)
+                : now.AddMonths(durationMonths > 0 ? durationMonths : 1);
 
             var slug = "biz-" + Guid.NewGuid().ToString("N")[..12];
             var business = new Business
@@ -2029,6 +2114,9 @@ public static class ManagementEndpoints
                 Description = req.Description,
                 Slug = slug,
                 RequiresApproval = true,
+                PlanType = planType,
+                PlanStartedAt = now,
+                PlanExpiresAt = expiresAt,
             };
             var branch = new Branch
             {
@@ -2039,7 +2127,11 @@ public static class ManagementEndpoints
                 OpenHour = 8,
                 CloseHour = 20,
                 IsApproved = true,
+                IsActive = true,
                 InviteCode = BranchInviteCode.Generate(),
+                PlanType = planType,
+                PlanStartedAt = now,
+                PlanExpiresAt = expiresAt,
             };
             WeeklySchedule.Replace(branch, WeeklySchedule.Default());
             db.Businesses.Add(business);
@@ -2051,9 +2143,37 @@ public static class ManagementEndpoints
                 Role = AppRoles.Owner,
             });
 
+            foreach (var extra in req.GetAdditionalBranches())
+            {
+                if (string.IsNullOrWhiteSpace(extra.Name)) continue;
+                var extraBranch = new Branch
+                {
+                    Business = business,
+                    BusinessId = business.Id,
+                    Name = extra.Name.Trim(),
+                    Address = extra.Address?.Trim() ?? "",
+                    OpenHour = 8,
+                    CloseHour = 20,
+                    IsApproved = true,
+                    IsActive = true,
+                    InviteCode = BranchInviteCode.Generate(),
+                    PlanType = planType,
+                    PlanStartedAt = now,
+                    PlanExpiresAt = expiresAt,
+                };
+                WeeklySchedule.Replace(extraBranch, WeeklySchedule.Default());
+                db.Branches.Add(extraBranch);
+                db.BranchMemberships.Add(new BranchMembership
+                {
+                    Branch = extraBranch,
+                    UserId = req.UserId,
+                    Role = AppRoles.Owner,
+                });
+            }
+
             req.Status = BusinessRequestStatus.Approved;
             req.ApprovedBusinessId = business.Id;
-            req.UpdatedAt = DateTimeOffset.UtcNow;
+            req.UpdatedAt = now;
 
             await db.SaveChangesAsync(ct);
             if (req.User is not null)
@@ -2188,13 +2308,18 @@ public static class ManagementEndpoints
         if (branch is null) return Missing();
 
         var rawData = input.EffectiveData;
-        if (string.IsNullOrWhiteSpace(rawData)) return Invalid("تصویر فیش الزامی است.");
+        byte[]? bytes = null;
+        if (!string.IsNullOrWhiteSpace(rawData))
+        {
+            try { bytes = Convert.FromBase64String(rawData); }
+            catch { return Invalid("فرمت تصویر فیش نامعتبر است."); }
 
-        byte[] bytes;
-        try { bytes = Convert.FromBase64String(rawData); }
-        catch { return Invalid("فرمت تصویر فیش نامعتبر است."); }
-
-        if (bytes.Length > 5 * 1024 * 1024) return Invalid("حجم تصویر فیش نمی‌تواند بیش از ۵ مگابایت باشد.");
+            if (bytes.Length > 5 * 1024 * 1024) return Invalid("حجم تصویر فیش نمی‌تواند بیش از ۵ مگابایت باشد.");
+        }
+        else if (!scope.IsPlatform)
+        {
+            return Invalid("تصویر فیش الزامی است.");
+        }
 
         var pricing = await db.GetPlatformPricingAsync();
         var durationMonths = input.PlanDurationMonths switch
@@ -2226,10 +2351,16 @@ public static class ManagementEndpoints
 
         branch.Fee = totalFee;
         branch.PlanType = input.PlanType ?? planType;
-        branch.ReceiptImageData = bytes;
-        branch.ReceiptImageContentType = string.IsNullOrWhiteSpace(input.ContentType) ? "image/jpeg" : input.ContentType.Trim();
-        branch.ReceiptTrackingCode = input.TrackingCode?.Trim();
-        branch.ReceiptUploadedAt = DateTimeOffset.UtcNow;
+        if (bytes is not null)
+        {
+            branch.ReceiptImageData = bytes;
+            branch.ReceiptImageContentType = string.IsNullOrWhiteSpace(input.ContentType) ? "image/jpeg" : input.ContentType.Trim();
+            branch.ReceiptUploadedAt = DateTimeOffset.UtcNow;
+        }
+        if (!string.IsNullOrWhiteSpace(input.TrackingCode))
+        {
+            branch.ReceiptTrackingCode = input.TrackingCode.Trim();
+        }
         branch.UpdatedAt = DateTimeOffset.UtcNow;
 
         if (scope.IsPlatform)
@@ -2259,13 +2390,18 @@ public static class ManagementEndpoints
         if (business is null) return Missing();
 
         var rawData = input.EffectiveData;
-        if (string.IsNullOrWhiteSpace(rawData)) return Invalid("تصویر فیش الزامی است.");
+        byte[]? bytes = null;
+        if (!string.IsNullOrWhiteSpace(rawData))
+        {
+            try { bytes = Convert.FromBase64String(rawData); }
+            catch { return Invalid("فرمت تصویر فیش نامعتبر است."); }
 
-        byte[] bytes;
-        try { bytes = Convert.FromBase64String(rawData); }
-        catch { return Invalid("فرمت تصویر فیش نامعتبر است."); }
-
-        if (bytes.Length > 5 * 1024 * 1024) return Invalid("حجم تصویر فیش نمی‌تواند بیش از ۵ مگابایت باشد.");
+            if (bytes.Length > 5 * 1024 * 1024) return Invalid("حجم تصویر فیش نمی‌تواند بیش از ۵ مگابایت باشد.");
+        }
+        else if (!scope.IsPlatform)
+        {
+            return Invalid("تصویر فیش الزامی است.");
+        }
 
         var pricing = await db.GetPlatformPricingAsync();
         var durationMonths = input.PlanDurationMonths switch
@@ -2300,6 +2436,7 @@ public static class ManagementEndpoints
         var totalFee = (baseMonthly * durationMonths) * (100 - discount) / 100m;
 
         var firstBranch = business.Branches.FirstOrDefault(b => b.DeletedAt == null);
+        var now = DateTimeOffset.UtcNow;
 
         var req = new BusinessRequest
         {
@@ -2320,13 +2457,32 @@ public static class ManagementEndpoints
             TotalBranchesCount = activeBranchesCount,
             TotalFee = totalFee,
             ReceiptImageData = bytes,
-            ReceiptImageContentType = string.IsNullOrWhiteSpace(input.ContentType) ? "image/jpeg" : input.ContentType.Trim(),
+            ReceiptImageContentType = bytes is not null ? (string.IsNullOrWhiteSpace(input.ContentType) ? "image/jpeg" : input.ContentType.Trim()) : null,
             ReceiptTrackingCode = input.TrackingCode?.Trim(),
-            ReceiptUploadedAt = DateTimeOffset.UtcNow,
-            Status = BusinessRequestStatus.Pending,
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow,
+            ReceiptUploadedAt = bytes is not null ? now : null,
+            Status = scope.IsPlatform ? BusinessRequestStatus.Approved : BusinessRequestStatus.Pending,
+            CreatedAt = now,
+            UpdatedAt = now,
         };
+
+        if (scope.IsPlatform)
+        {
+            var baseDate = business.PlanExpiresAt.HasValue && business.PlanExpiresAt.Value > now
+                ? business.PlanExpiresAt.Value
+                : now;
+            business.PlanType = planType;
+            business.PlanStartedAt ??= now;
+            business.PlanExpiresAt = baseDate.AddMonths(durationMonths);
+            business.UpdatedAt = now;
+            foreach (var br in business.Branches)
+            {
+                br.PlanType = planType;
+                br.PlanStartedAt ??= business.PlanStartedAt;
+                br.PlanExpiresAt = business.PlanExpiresAt;
+                if (!br.DeletedAt.HasValue) br.IsActive = true;
+                br.UpdatedAt = now;
+            }
+        }
 
         db.BusinessRequests.Add(req);
         await db.SaveChangesAsync(ct);
@@ -2831,7 +2987,8 @@ public sealed record ManagementBusinessInput(
     int? CancellationNoticeMinutes = null, int? DepositPercentage = null, string? DepositCardNumber = null, string? DepositIban = null,
     string? DepositAccountHolder = null, string? AvatarBase64 = null, string? HeaderBase64 = null,
     string? Telegram = null, string? Instagram = null, string? WhatsApp = null, string? Eitaa = null, string? Bale = null,
-    string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null);
+    string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null,
+    string? PlanType = null, DateTimeOffset? PlanExpiresAt = null);
 
 public sealed record ManagementBusinessDto(
     Guid Id, string Name, string Slug, string Category, string City, string Description, bool RequiresApproval, bool Active,
@@ -3019,6 +3176,7 @@ public sealed record BusinessRenewInput(string PlanType, int PlanDurationMonths,
 public sealed record BusinessRequestInput(string BusinessName, string Category = "عمومی", string City = "تهران", string Description = "", string ContactPhone = "", string FirstBranchName = "شعبه مرکزی", string FirstBranchAddress = "", RequestedBranchDto[]? AdditionalBranches = null, string PlanType = "Trial7Days", int PlanDurationMonths = 0, int DiscountPercent = 0);
 public sealed record BusinessRequestDto(Guid Id, Guid UserId, string UserName, string? UserEmail, string? UserPhone, string BusinessName, string Category, string City, string Description, string ContactPhone, string FirstBranchName, string FirstBranchAddress, RequestedBranchDto[] AdditionalBranches, decimal BasePrice, decimal ExtraBranchPrice, int TotalBranchesCount, decimal TotalFee, bool HasReceipt, string? ReceiptTrackingCode, DateTimeOffset? ReceiptUploadedAt, string Status, string? ReviewNote, Guid? ApprovedBusinessId, DateTimeOffset CreatedAt, string? ReceiptImageUrl = null, string PlanType = "Trial7Days", int PlanDurationMonths = 0, int DiscountPercent = 0);
 public sealed record ReviewBusinessRequestInput(string? Note = null);
+public sealed record ApproveBusinessRequestInput(string? PlanType = null);
 public sealed record ContactMessageReadInput(bool IsRead = true);
 public sealed record ContactMessageReplyInput(string Reply);
 public sealed record AnnouncementCreateInput(string Title, string Content, string Priority = "Normal", Guid? TargetUserId = null);

@@ -493,7 +493,7 @@ else
                     <label style="font-size:13px;">کد پیگیری یا شماره ارجاع فیش
                         <input type="text" maxlength="50" placeholder="مثلاً: ۱۲۳۴۵۶۷۸" @bind="RenewTrackingCode" disabled="@IsSubmittingRenew" />
                     </label>
-                    <label style="font-size:13px;">تصویر فیش واریزی
+                    <label style="font-size:13px;">تصویر فیش واریزی @(IsPlatformAdmin ? "(اختیاری برای مدیر کل)" : "")
                         <InputFile OnChange="OnRenewReceiptSelected" accept="image/png,image/jpeg,image/webp" disabled="@IsSubmittingRenew" />
                     </label>
                     @if (RenewReceiptFileName is not null)
@@ -504,8 +504,8 @@ else
             </div>
             <div class="modal-footer">
                 <button type="button" class="action-secondary" @onclick="CloseRenewModal">انصراف</button>
-                <button type="button" class="primary-button action-primary" disabled="@(IsSubmittingRenew || RenewReceiptBytes == null)" @onclick="SubmitRenewRequest">
-                    @(IsSubmittingRenew ? "در حال ارسال..." : "ثبت درخواست و ارسال فیش")
+                <button type="button" class="primary-button action-primary" disabled="@(IsSubmittingRenew || (!IsPlatformAdmin && RenewReceiptBytes == null))" @onclick="SubmitRenewRequest">
+                    @(IsSubmittingRenew ? "در حال ارسال..." : (IsPlatformAdmin ? "تمدید فوری اشتراک" : "ثبت درخواست و ارسال فیش"))
                 </button>
             </div>
         </div>
@@ -732,6 +732,7 @@ html[data-theme="dark"] .admin-business-form .check-card small {
 
     private int ActiveBranchesCount;
     private bool IsRenewModalOpen;
+    private bool IsPlatformAdmin;
     private PlatformPricingSettings? PlatformPricing;
     private string RenewPlanType = "Quarterly";
     private byte[]? RenewReceiptBytes;
@@ -818,7 +819,7 @@ html[data-theme="dark"] .admin-business-form .check-card small {
 
     private async Task SubmitRenewRequest()
     {
-        if (CurrentBusiness is null || PlatformPricing is null || RenewReceiptBytes == null || IsSubmittingRenew) return;
+        if (CurrentBusiness is null || PlatformPricing is null || (!IsPlatformAdmin && RenewReceiptBytes == null) || IsSubmittingRenew) return;
         IsSubmittingRenew = true;
         RenewError = null;
         try
@@ -839,6 +840,7 @@ html[data-theme="dark"] .admin-business-form .check-card small {
                 _ => 0
             };
             var totalFee = CalculateRenewCost(RenewPlanType);
+            var now = DateTimeOffset.UtcNow;
 
             await using var db = await DbFactory.CreateDbContextAsync();
             var req = new BusinessRequest
@@ -860,19 +862,45 @@ html[data-theme="dark"] .admin-business-form .check-card small {
                 TotalBranchesCount = ActiveBranchesCount,
                 TotalFee = totalFee,
                 ReceiptImageData = RenewReceiptBytes,
-                ReceiptImageContentType = RenewReceiptContentType ?? "image/jpeg",
+                ReceiptImageContentType = RenewReceiptBytes is not null ? (RenewReceiptContentType ?? "image/jpeg") : null,
                 ReceiptTrackingCode = RenewTrackingCode?.Trim(),
-                ReceiptUploadedAt = DateTimeOffset.UtcNow,
-                Status = BusinessRequestStatus.Pending,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow,
+                ReceiptUploadedAt = RenewReceiptBytes is not null ? now : null,
+                Status = IsPlatformAdmin ? BusinessRequestStatus.Approved : BusinessRequestStatus.Pending,
+                CreatedAt = now,
+                UpdatedAt = now,
             };
+
+            if (IsPlatformAdmin)
+            {
+                var biz = await db.Businesses.Include(b => b.Branches).FirstOrDefaultAsync(b => b.Id == CurrentBusiness.Id);
+                if (biz is not null)
+                {
+                    var baseDate = biz.PlanExpiresAt.HasValue && biz.PlanExpiresAt.Value > now
+                        ? biz.PlanExpiresAt.Value
+                        : now;
+                    biz.PlanType = RenewPlanType;
+                    biz.PlanStartedAt ??= now;
+                    biz.PlanExpiresAt = baseDate.AddMonths(durationMonths);
+                    biz.UpdatedAt = now;
+                    foreach (var br in biz.Branches)
+                    {
+                        br.PlanType = RenewPlanType;
+                        br.PlanStartedAt ??= biz.PlanStartedAt;
+                        br.PlanExpiresAt = biz.PlanExpiresAt;
+                        if (!br.DeletedAt.HasValue) br.IsActive = true;
+                        br.UpdatedAt = now;
+                    }
+                    CurrentBusiness = biz;
+                }
+            }
 
             db.BusinessRequests.Add(req);
             await db.SaveChangesAsync();
 
             IsRenewModalOpen = false;
-            Message = "درخواست تمدید پلن با موفقیت ثبت شد و پس از بررسی مدیریت سامانه فعال خواهد شد.";
+            Message = IsPlatformAdmin
+                ? "اشتراک کسب‌وکار با موفقیت تمدید و فعال شد."
+                : "درخواست تمدید پلن با موفقیت ثبت شد و پس از بررسی مدیریت سامانه فعال خواهد شد.";
         }
         catch (Exception ex)
         {
@@ -946,6 +974,7 @@ html[data-theme="dark"] .admin-business-form .check-card small {
                 CategoryOptions = ["پزشکی و سلامت", "زیبایی و سلامت", "آموزش", "خدمات فنی", "ورزش", "مشاوره", "عمومی"];
             }
 
+            IsPlatformAdmin = await Access.IsPlatformAdminAsync();
             ManagedBusinesses = await Access.ManagedBusinessesAsync();
             if (ManagedBusinesses.Count > 0)
             {
@@ -1221,6 +1250,7 @@ html[data-theme="dark"] .admin-business-form .check-card small {
             Message = "مشخصات کسب‌وکار با موفقیت ذخیره شد.";
 
             // Reload list to update titles if name changed
+            IsPlatformAdmin = await Access.IsPlatformAdminAsync();
             ManagedBusinesses = await Access.ManagedBusinessesAsync();
         }
         catch (Exception ex)

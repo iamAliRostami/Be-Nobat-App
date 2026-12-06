@@ -519,7 +519,7 @@
                         <input dir="ltr" @bind="ReceiptTrackingCode" placeholder="مثال: ۱۲۳۴۵۶۷۸" />
                     </label>
                     <label class="field-full" style="margin-top:10px;">
-                        <span>تصویر فیش واریز <strong class="req">*</strong></span>
+                        <span>تصویر فیش واریز @if (!IsPlatformAdmin) { <strong class="req">*</strong> } else { <small>(اختیاری برای مدیر کل)</small> }</span>
                         <InputFile OnChange="OnReceiptFileSelected" accept="image/*" class="file-input" />
                     </label>
 
@@ -539,7 +539,7 @@
             <div class="modal-footer">
                 <button type="button" class="action-secondary" @onclick="CloseReceiptModal">انصراف / بعداً ارسال می‌کنم</button>
                 <button type="button" class="primary-button" disabled="@ReceiptSubmitting" @onclick="SaveBranchReceipt">
-                    @(ReceiptSubmitting ? "در حال ارسال..." : "ارسال فیش واریز")
+                    @(ReceiptSubmitting ? "در حال ارسال..." : (IsPlatformAdmin ? "ثبت و تمدید شعبه" : "ارسال فیش واریز"))
                 </button>
             </div>
         </div>
@@ -991,7 +991,7 @@
     private async Task SaveBranchReceipt()
     {
         if (ReceiptBranch is null) return;
-        if (ReceiptImageData is null || ReceiptImageData.Length == 0)
+        if (!IsPlatformAdmin && (ReceiptImageData is null || ReceiptImageData.Length == 0))
         {
             ReceiptError = "لطفاً ابتدا تصویر فیش واریز را انتخاب کنید.";
             return;
@@ -1026,10 +1026,16 @@
                 _ => "Monthly"
             };
 
-            branch.ReceiptImageData = ReceiptImageData;
-            branch.ReceiptImageContentType = ReceiptImageContentType ?? "image/jpeg";
-            branch.ReceiptTrackingCode = ReceiptTrackingCode?.Trim();
-            branch.ReceiptUploadedAt = DateTimeOffset.UtcNow;
+            if (ReceiptImageData is { Length: > 0 })
+            {
+                branch.ReceiptImageData = ReceiptImageData;
+                branch.ReceiptImageContentType = ReceiptImageContentType ?? "image/jpeg";
+                branch.ReceiptUploadedAt = DateTimeOffset.UtcNow;
+            }
+            if (!string.IsNullOrWhiteSpace(ReceiptTrackingCode))
+            {
+                branch.ReceiptTrackingCode = ReceiptTrackingCode.Trim();
+            }
             branch.UpdatedAt = DateTimeOffset.UtcNow;
 
             if (IsPlatformAdmin)

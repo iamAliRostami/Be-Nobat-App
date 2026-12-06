@@ -125,7 +125,9 @@
                     @if (req.Status == BusinessRequestStatus.Pending)
                     {
                         <div class="card-actions" style="margin-top:0.75rem;">
-                            <button type="button" class="action-success" disabled="@IsProcessing" @onclick="() => ApproveRequest(req)">تأیید و ارتقا به مدیر</button>
+                            <button type="button" class="action-success" disabled="@IsProcessing" @onclick="() => PromptApprove(req)">
+                                @(req.ApprovedBusinessId.HasValue ? "تأیید تمدید / پلن" : "تأیید و ارتقا به مدیر")
+                            </button>
                             <button type="button" class="action-danger" disabled="@IsProcessing" @onclick="() => PromptReject(req)">رد درخواست</button>
                         </div>
                     }
@@ -134,6 +136,44 @@
         </div>
     }
 </article>
+
+@if (ApprovingRequest is not null)
+{
+    <div class="modal-backdrop" @onclick="CancelApprove">
+        <div class="form-modal" style="max-width:460px;" @onclick:stopPropagation>
+            <div class="modal-header">
+                <div>
+                    <h2>@(ApprovingRequest.ApprovedBusinessId.HasValue ? "تأیید تمدید اشتراک" : "تأیید درخواست و ارتقا")</h2>
+                    <p class="modal-subtitle">کسب‌وکار: @ApprovingRequest.BusinessName</p>
+                </div>
+                <button type="button" class="close-button" aria-label="بستن" title="بستن" @onclick="CancelApprove">×</button>
+            </div>
+            <div class="modal-body">
+                @if (Error is not null) { <div class="auth-error" style="margin-bottom:0.5rem;">@Error</div> }
+                <p style="font-size:0.85rem; color:#475569; margin-bottom:0.75rem;">
+                    پلن انتخاب‌شده توسط متقاضی: <b>@FormatPlanName(ApprovingRequest.PlanType, ApprovingRequest.DiscountPercent)</b>
+                    <br />در صورت نیاز می‌توانید پلن نهایی را پیش از تأیید تغییر دهید:
+                </p>
+                <label style="display:flex; flex-direction:column; gap:6px; font-size:0.9rem;">
+                    <span>پلن نهایی اشتراک</span>
+                    <select @bind="ApprovePlanType">
+                        <option value="Trial7Days">تست رایگان (۷ روز)</option>
+                        <option value="Monthly">۱ ماهه (عادی)</option>
+                        <option value="Quarterly">۳ ماهه</option>
+                        <option value="SemiAnnual">۶ ماهه</option>
+                        <option value="Annual">۱ ساله</option>
+                    </select>
+                </label>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="action-secondary" @onclick="CancelApprove">انصراف</button>
+                <button type="button" class="action-success" disabled="@IsProcessing" @onclick="ConfirmApprove">
+                    @(IsProcessing ? "در حال تأیید..." : "تأیید نهایی")
+                </button>
+            </div>
+        </div>
+    </div>
+}
 
 @if (ViewingReceiptRequest is not null)
 {
@@ -395,9 +435,26 @@
         Error = null;
     }
 
-    private async Task ApproveRequest(BusinessRequest req)
+    private BusinessRequest? ApprovingRequest;
+    private string ApprovePlanType = "Monthly";
+
+    private void PromptApprove(BusinessRequest req)
     {
-        if (IsProcessing) return;
+        ApprovingRequest = req;
+        ApprovePlanType = string.IsNullOrWhiteSpace(req.PlanType) ? "Trial7Days" : req.PlanType;
+        Error = null;
+    }
+
+    private void CancelApprove()
+    {
+        ApprovingRequest = null;
+        Error = null;
+    }
+
+    private async Task ConfirmApprove()
+    {
+        if (ApprovingRequest is null || IsProcessing) return;
+        var req = ApprovingRequest;
         IsProcessing = true;
         Message = Error = null;
         try
@@ -421,32 +478,24 @@
             }
 
             var now = DateTimeOffset.UtcNow;
-            DateTimeOffset expiresAt;
-            var planType = string.IsNullOrWhiteSpace(request.PlanType) ? "Trial7Days" : request.PlanType;
-            if (planType == "Trial7Days")
+            var planType = string.IsNullOrWhiteSpace(ApprovePlanType)
+                ? (string.IsNullOrWhiteSpace(request.PlanType) ? "Trial7Days" : request.PlanType)
+                : ApprovePlanType;
+            var durationMonths = planType switch
             {
-                expiresAt = now.AddDays(7);
-            }
-            else if (planType == "Quarterly" || request.PlanDurationMonths == 3)
-            {
-                expiresAt = now.AddMonths(3);
-            }
-            else if (planType == "SemiAnnual" || request.PlanDurationMonths == 6)
-            {
-                expiresAt = now.AddMonths(6);
-            }
-            else if (planType == "Annual" || request.PlanDurationMonths == 12)
-            {
-                expiresAt = now.AddYears(1);
-            }
-            else if (request.PlanDurationMonths > 0)
-            {
-                expiresAt = now.AddMonths(request.PlanDurationMonths);
-            }
-            else
-            {
-                expiresAt = now.AddMonths(1);
-            }
+                "Monthly" => 1,
+                "Quarterly" => 3,
+                "SemiAnnual" => 6,
+                "Annual" => 12,
+                "Trial7Days" => 0,
+                _ => request.PlanDurationMonths > 0 ? request.PlanDurationMonths : 1
+            };
+            request.PlanType = planType;
+            request.PlanDurationMonths = durationMonths;
+
+            DateTimeOffset expiresAt = planType == "Trial7Days"
+                ? now.AddDays(7)
+                : now.AddMonths(durationMonths > 0 ? durationMonths : 1);
 
             // اگر درخواست برای تمدید یا ارتقای یک کسب‌وکار موجود باشد
             if (request.ApprovedBusinessId.HasValue)
@@ -458,14 +507,17 @@
                         ? existingBusiness.PlanExpiresAt.Value
                         : now;
 
-                    var months = request.PlanDurationMonths > 0 ? request.PlanDurationMonths : (planType == "Quarterly" ? 3 : planType == "SemiAnnual" ? 6 : planType == "Annual" ? 12 : 1);
                     existingBusiness.PlanType = planType;
-                    existingBusiness.PlanExpiresAt = planType == "Trial7Days" ? baseDate.AddDays(7) : baseDate.AddMonths(months);
+                    existingBusiness.PlanStartedAt ??= now;
+                    existingBusiness.PlanExpiresAt = planType == "Trial7Days"
+                        ? baseDate.AddDays(7)
+                        : baseDate.AddMonths(durationMonths > 0 ? durationMonths : 1);
                     existingBusiness.UpdatedAt = now;
 
                     foreach (var br in existingBusiness.Branches)
                     {
                         br.PlanType = planType;
+                        br.PlanStartedAt ??= existingBusiness.PlanStartedAt;
                         br.PlanExpiresAt = existingBusiness.PlanExpiresAt;
                         if (!br.DeletedAt.HasValue) br.IsActive = true;
                         br.UpdatedAt = now;
@@ -475,7 +527,8 @@
                     request.UpdatedAt = now;
                     await db.SaveChangesAsync();
 
-                    Message = $"درخواست تمدید کسب‌وکار «{existingBusiness.Name}» با موفقیت تأیید شد.";
+                    ApprovingRequest = null;
+                    Message = $"درخواست تمدید کسب‌وکار «{existingBusiness.Name}» با پلن «{FormatPlanName(planType, 0)}» با موفقیت تأیید شد.";
                     await Load();
                     return;
                 }
@@ -579,7 +632,8 @@
             await db.SaveChangesAsync();
             await TeamRoleSync.SyncAsync(users, db, user);
 
-            Message = $"درخواست کسب‌وکار «{request.BusinessName}» تأیید شد و کاربر «{user.DisplayName}» به عنوان مدیر ارتقا یافت.";
+            ApprovingRequest = null;
+            Message = $"درخواست کسب‌وکار «{request.BusinessName}» با پلن «{FormatPlanName(planType, 0)}» تأیید شد و کاربر «{user.DisplayName}» به عنوان مدیر ارتقا یافت.";
             await Load();
         }
         catch (Exception ex)

@@ -186,6 +186,26 @@
                     </div>
                 </div>
 
+                <div class="form-section">
+                    <h3 class="section-title"><span>✨</span> پلن و اشتراک کسب‌وکار</h3>
+                    <div class="form-grid">
+                        <label class="field-half">
+                            <span>نوع پلن</span>
+                            <select @bind="Form.PlanType">
+                                <option value="Trial7Days">تست رایگان (۷ روز)</option>
+                                <option value="Monthly">۱ ماهه (عادی)</option>
+                                <option value="Quarterly">۳ ماهه</option>
+                                <option value="SemiAnnual">۶ ماهه</option>
+                                <option value="Annual">۱ ساله</option>
+                            </select>
+                        </label>
+                        <label class="field-half">
+                            <span>تاریخ پایان اشتراک @(Form.PlanExpiresDate.HasValue ? $"({LocalizedDate.Format(DateOnly.FromDateTime(Form.PlanExpiresDate.Value), UiLocale.Language)})" : "")</span>
+                            <input type="date" dir="ltr" @bind="Form.PlanExpiresDate" />
+                        </label>
+                    </div>
+                </div>
+
                 @if (EditingId is null)
                 {
                     <div class="form-section">
@@ -295,7 +315,7 @@
         await Load();
         EditingId = null;
         Error = Message = null;
-        Form = new() { Category = CategoryNames.FirstOrDefault() ?? "" };
+        Form = new() { Category = CategoryNames.FirstOrDefault() ?? "", PlanType = "Trial7Days", PlanExpiresDate = DateTime.UtcNow.Date.AddDays(7) };
         ShowForm = true;
     }
 
@@ -327,6 +347,8 @@
             Twitter = x.Twitter,
             Aparat = x.Aparat,
             Website = x.Website,
+            PlanType = string.IsNullOrWhiteSpace(x.PlanType) ? "Trial7Days" : x.PlanType,
+            PlanExpiresDate = x.PlanExpiresAt?.DateTime.Date,
         };
         ShowForm = true;
     }
@@ -430,14 +452,33 @@
             business.Twitter = string.IsNullOrWhiteSpace(Form.Twitter) ? null : Form.Twitter.Trim();
             business.Aparat = string.IsNullOrWhiteSpace(Form.Aparat) ? null : Form.Aparat.Trim();
             business.Website = string.IsNullOrWhiteSpace(Form.Website) ? null : Form.Website.Trim();
+            business.PlanType = string.IsNullOrWhiteSpace(Form.PlanType) ? "Trial7Days" : Form.PlanType;
+            business.PlanStartedAt ??= DateTimeOffset.UtcNow;
+            if (Form.PlanExpiresDate.HasValue)
+            {
+                business.PlanExpiresAt = new DateTimeOffset(DateTime.SpecifyKind(Form.PlanExpiresDate.Value.Date.AddHours(23).AddMinutes(59), DateTimeKind.Utc));
+            }
             business.UpdatedAt = DateTimeOffset.UtcNow;
 
             if (EditingId is null) db.Businesses.Add(business);
+            else
+            {
+                var allBranches = await db.Branches.IgnoreQueryFilters()
+                    .Where(b => b.BusinessId == business.Id && b.DeletedAt == null)
+                    .ToListAsync();
+                foreach (var br in allBranches)
+                {
+                    br.PlanType = business.PlanType;
+                    br.PlanStartedAt ??= business.PlanStartedAt;
+                    br.PlanExpiresAt = business.PlanExpiresAt;
+                    br.UpdatedAt = DateTimeOffset.UtcNow;
+                }
+            }
             var branch = EditingId is null ? null : await db.Branches.IgnoreQueryFilters().Include(b => b.AvailabilityRules)
                 .Where(b => b.BusinessId == business.Id && b.DeletedAt == null).OrderBy(b => b.CreatedAt).ThenBy(b => b.Id).FirstOrDefaultAsync();
             if (branch is null)
             {
-                branch = new Branch { Business = business, BusinessId = business.Id, Name = Form.FirstBranchName, OpenHour = 8, CloseHour = 20 };
+                branch = new Branch { Business = business, BusinessId = business.Id, Name = Form.FirstBranchName, OpenHour = 8, CloseHour = 20, PlanType = business.PlanType, PlanStartedAt = business.PlanStartedAt, PlanExpiresAt = business.PlanExpiresAt };
                 db.Branches.Add(branch);
             }
             branch.Name = Form.FirstBranchName.Trim();
@@ -561,5 +602,7 @@
         public string? Twitter { get; set; }
         public string? Aparat { get; set; }
         public string? Website { get; set; }
+        public string PlanType { get; set; } = "Trial7Days";
+        public DateTime? PlanExpiresDate { get; set; }
     }
 }
