@@ -52,6 +52,7 @@ data class Business(
     val twitter: String? = null,
     val aparat: String? = null,
     val website: String? = null,
+    val isPlanExpired: Boolean = false,
 )
 
 @Serializable
@@ -87,6 +88,7 @@ data class BusinessDetail(
     val twitter: String? = null,
     val aparat: String? = null,
     val website: String? = null,
+    val isPlanExpired: Boolean = false,
 )
 
 @Serializable

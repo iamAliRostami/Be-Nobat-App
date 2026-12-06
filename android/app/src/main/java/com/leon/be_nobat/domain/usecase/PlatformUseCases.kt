@@ -110,7 +110,7 @@ class PlatformListBusinessRequestsUseCase(private val repo: PlatformRepository) 
 }
 
 class PlatformApproveBusinessRequestUseCase(private val repo: PlatformRepository) {
-    suspend operator fun invoke(id: String) = repo.approveBusinessRequest(id)
+    suspend operator fun invoke(id: String, planType: String? = null) = repo.approveBusinessRequest(id, planType)
 }
 
 class PlatformRejectBusinessRequestUseCase(private val repo: PlatformRepository) {

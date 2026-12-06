@@ -599,6 +599,18 @@ abstract class BaseActivity : AppCompatActivity() {
             lifecycleScope.launch {
                 val canManage = canManageBusiness()
                 val isPlatform = isPlatformAdmin()
+                val planLocked = !isPlatform && isPlanExpiredLock()
+                val allowedWhenLocked = setOf(
+                    R.id.drawer_dashboard,
+                    R.id.drawer_business_profile,
+                    R.id.drawer_branches,
+                    R.id.drawer_back_to_user_view,
+                    R.id.drawer_logout,
+                )
+                if (planLocked && item.itemId !in allowedWhenLocked) {
+                    showToast("اشتراک کسب‌وکار منقضی شده است؛ لطفاً ابتدا اشتراک خود را تمدید کنید.")
+                    return@launch
+                }
 
                 when (item.itemId) {
                     R.id.drawer_dashboard -> {
@@ -730,6 +742,8 @@ abstract class BaseActivity : AppCompatActivity() {
         tv.setBackgroundResource(bgRes)
         tv.minimumWidth = sizePx
     }
+
+    protected open fun isPlanExpiredLock(): Boolean = false
 
     private fun navigateAdminDestination(targetActivity: Class<*>) {
         val intent = Intent(this, targetActivity).apply {

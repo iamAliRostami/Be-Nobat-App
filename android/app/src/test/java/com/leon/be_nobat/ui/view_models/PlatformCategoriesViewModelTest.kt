@@ -166,7 +166,7 @@ class PlatformCategoriesViewModelTest {
 
         override suspend fun listBusinessRequests(status: String?, q: String?, page: Int, pageSize: Int): Result<ApiPage<BusinessRequest>> =
             Result.success(ApiPage())
-        override suspend fun approveBusinessRequest(id: String): Result<BusinessRequest> = TODO()
+        override suspend fun approveBusinessRequest(id: String, planType: String?): Result<BusinessRequest> = TODO()
         override suspend fun rejectBusinessRequest(id: String, input: ReviewBusinessRequestInput): Result<BusinessRequest> = TODO()
         override suspend fun approveBranch(id: String): Result<ManagementBranch> = TODO()
         override suspend fun getPlatformPricing(): Result<PlatformPricing> = Result.success(PlatformPricing())

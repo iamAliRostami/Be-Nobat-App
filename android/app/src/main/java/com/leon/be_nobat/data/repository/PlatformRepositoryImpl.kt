@@ -107,8 +107,8 @@ class PlatformRepositoryImpl(
     ): Result<ApiPage<com.leon.be_nobat.domain.model.BusinessRequest>> =
         api.platformListBusinessRequests(status, q, page, pageSize)
 
-    override suspend fun approveBusinessRequest(id: String): Result<com.leon.be_nobat.domain.model.BusinessRequest> =
-        api.platformApproveBusinessRequest(id)
+    override suspend fun approveBusinessRequest(id: String, planType: String?): Result<com.leon.be_nobat.domain.model.BusinessRequest> =
+        api.platformApproveBusinessRequest(id, planType?.let { encode(com.leon.be_nobat.domain.model.ApproveBusinessRequestInput(it)) })
 
     override suspend fun rejectBusinessRequest(
         id: String, input: com.leon.be_nobat.domain.model.ReviewBusinessRequestInput,

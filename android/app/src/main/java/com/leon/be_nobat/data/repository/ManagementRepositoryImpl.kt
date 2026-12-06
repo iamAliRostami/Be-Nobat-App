@@ -131,7 +131,7 @@ class ManagementRepositoryImpl(
         ).map { it.headerUrl }
 
     override suspend fun listBusinessGallery(businessId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> =
-        api.adminListBusinessGallery(businessId)
+        api.adminListBusinessGallery<com.leon.be_nobat.domain.model.GalleryListResponse>(businessId).map { it.items }
 
     override suspend fun addBusinessGalleryItem(businessId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> =
         api.adminAddBusinessGallery(businessId, encode(input))
@@ -150,7 +150,7 @@ class ManagementRepositoryImpl(
         ).map { it.headerUrl }
 
     override suspend fun listBranchGallery(branchId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> =
-        api.adminListBranchGallery(branchId)
+        api.adminListBranchGallery<com.leon.be_nobat.domain.model.GalleryListResponse>(branchId).map { it.items }
 
     override suspend fun addBranchGalleryItem(branchId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> =
         api.adminAddBranchGallery(branchId, encode(input))
@@ -164,7 +164,7 @@ class ManagementRepositoryImpl(
         ).map { it.avatarUrl }
 
     override suspend fun listResourceGallery(resourceId: String): Result<List<com.leon.be_nobat.domain.model.GalleryItem>> =
-        api.adminListResourceGallery(resourceId)
+        api.adminListResourceGallery<com.leon.be_nobat.domain.model.GalleryListResponse>(resourceId).map { it.items }
 
     override suspend fun addResourceGalleryItem(resourceId: String, input: com.leon.be_nobat.domain.model.AddGalleryItemInput): Result<com.leon.be_nobat.domain.model.GalleryItem> =
         api.adminAddResourceGallery(resourceId, encode(input))

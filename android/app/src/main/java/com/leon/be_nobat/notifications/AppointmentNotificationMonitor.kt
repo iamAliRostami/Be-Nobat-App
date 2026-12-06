@@ -48,10 +48,16 @@ class AppointmentNotificationMonitor(
     private val manager get() = context.getSystemService(NotificationManager::class.java)
 
     fun start(application: Application) {
-        if (Build.VERSION.SDK_INT >= 26) manager.createNotificationChannel(NotificationChannel(CHANNEL,
-            "تغییر وضعیت نوبت‌ها", NotificationManager.IMPORTANCE_DEFAULT).apply {
-            description = "ثبت نوبت جدید، تأیید، لغو و سایر تغییرات وضعیت نوبت‌ها"
-        })
+        if (Build.VERSION.SDK_INT >= 26) {
+            manager.createNotificationChannel(NotificationChannel(CHANNEL,
+                "تغییر وضعیت نوبت‌ها", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "ثبت نوبت جدید، تأیید، لغو و سایر تغییرات وضعیت نوبت‌ها"
+            })
+            manager.createNotificationChannel(NotificationChannel(PLAN_EXPIRY_CHANNEL,
+                "هشدار انقضای اشتراک", NotificationManager.IMPORTANCE_DEFAULT).apply {
+                description = "یادآوری روزانه برای کسب‌وکارهایی که اشتراک آن‌ها رو به پایان است"
+            })
+        }
         scope.launch {
             var previousId: String? = null
             tokens.user.distinctUntilChanged().collectLatest { user ->
@@ -120,6 +126,7 @@ class AppointmentNotificationMonitor(
                 if (tokens.currentSession()?.accessToken == session.accessToken) {
                     next = next.updateManaged(managed, System.currentTimeMillis())
                 }
+                syncPlanExpiryNotifications(session.user.id, session.accessToken)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -169,5 +176,58 @@ class AppointmentNotificationMonitor(
         return try { manager.notify(notice.id, 0, notification); true } catch (_: SecurityException) { false }
     }
 
-    companion object { const val JOB_ID = 8017; const val CHANNEL = "appointment_status" }
+    @Suppress("MissingPermission")
+    private suspend fun syncPlanExpiryNotifications(userId: String, expectedToken: String) {
+        val repo = management ?: return
+        val result = repo.listBusinesses(page = 1, pageSize = 50).getOrNull() ?: return
+        if (tokens.currentSession()?.accessToken != expectedToken) return
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return
+
+        val today = com.leon.be_nobat.helpers.JalaliDateHelper.getTodayIso()
+        val prefs = context.getSharedPreferences(PLAN_EXPIRY_PREFS, Context.MODE_PRIVATE)
+        for (biz in result.items) {
+            if (!biz.active) continue
+            val daysLeft = biz.daysUntilPlanExpiration ?: continue
+            val key = "notified_${userId}_${biz.id}"
+            val lastNotified = prefs.getString(key, null)
+            if (!PlanExpiryNoticeHelper.shouldNotifyToday(lastNotified, today, biz.isPlanExpired, daysLeft)) continue
+
+            val (title, body) = PlanExpiryNoticeHelper.buildNotificationText(biz.name, daysLeft)
+            val intent = com.leon.be_nobat.ui.activities.AdminBusinessEditActivity.createIntent(context, biz.id).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pending = PendingIntent.getActivity(
+                context,
+                biz.id.hashCode(),
+                intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            val notification = NotificationCompat.Builder(context, PLAN_EXPIRY_CHANNEL)
+                .setSmallIcon(R.drawable.ic_appointment_notification)
+                .setContentTitle(title)
+                .setContentText(body)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(body))
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .build()
+            val posted = try {
+                manager.notify("plan_expiry_${biz.id}", 0, notification)
+                true
+            } catch (_: SecurityException) {
+                false
+            }
+            if (posted) {
+                prefs.edit().putString(key, today).apply()
+            }
+        }
+    }
+
+    companion object {
+        const val JOB_ID = 8017
+        const val CHANNEL = "appointment_status"
+        const val PLAN_EXPIRY_CHANNEL = "plan_expiry"
+        const val PLAN_EXPIRY_PREFS = "benobat_plan_expiry_notices"
+    }
 }

@@ -85,7 +85,7 @@ interface PlatformRepository {
         pageSize: Int = 25,
     ): Result<ApiPage<com.leon.be_nobat.domain.model.BusinessRequest>>
 
-    suspend fun approveBusinessRequest(id: String): Result<com.leon.be_nobat.domain.model.BusinessRequest>
+    suspend fun approveBusinessRequest(id: String, planType: String? = null): Result<com.leon.be_nobat.domain.model.BusinessRequest>
     suspend fun rejectBusinessRequest(id: String, input: com.leon.be_nobat.domain.model.ReviewBusinessRequestInput): Result<com.leon.be_nobat.domain.model.BusinessRequest>
 
     // branch approval

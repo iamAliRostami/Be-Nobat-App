@@ -89,6 +89,8 @@ data class ManagementBusinessInput(
     val twitter: String? = null,
     val aparat: String? = null,
     val website: String? = null,
+    val planType: String? = null,
+    val planExpiresAt: String? = null,
 )
 
 @Serializable
@@ -346,4 +348,9 @@ data class BusinessRenewInput(
 @Serializable
 data class ReviewBusinessRequestInput(
     val note: String? = null,
+)
+
+@Serializable
+data class ApproveBusinessRequestInput(
+    val planType: String? = null,
 )

@@ -80,7 +80,8 @@ class AdminBranchesActivity : BaseActivity() {
                         managementRepository = managementRepository,
                         pickImageLauncher = pickReceiptLauncher,
                         onSelectedUriCallbackSetter = { callback -> onImagePickedCallback = callback },
-                        onReceiptUploaded = { viewModel.load() }
+                        onReceiptUploaded = { viewModel.load() },
+                        isPlatformAdmin = adapter.isPlatformAdmin
                     )
                 })
             },
@@ -91,7 +92,8 @@ class AdminBranchesActivity : BaseActivity() {
                     managementRepository = managementRepository,
                     pickImageLauncher = pickReceiptLauncher,
                     onSelectedUriCallbackSetter = { callback -> onImagePickedCallback = callback },
-                    onReceiptUploaded = { viewModel.load() }
+                    onReceiptUploaded = { viewModel.load() },
+                    isPlatformAdmin = adapter.isPlatformAdmin
                 )
             },
         )
@@ -261,10 +263,11 @@ class AdminBranchesActivity : BaseActivity() {
                     com.leon.be_nobat.helpers.StatusBadgeHelper.applyActiveStatus(tvStatus, item.active)
                     com.leon.be_nobat.helpers.StatusBadgeHelper.applyAppointmentStatusIndicator(viewStatusIndicator, if (item.active) "Confirmed" else "Cancelled")
 
-                    btnAction1.isVisible = true
+                    val suspended = !isPlatformAdmin && item.isPlanExpired
+                    btnAction1.isVisible = !suspended
                     btnAction1.text = if (item.active) root.context.getString(R.string.set_inactive) else root.context.getString(R.string.set_active)
                     btnAction1.setOnClickListener { onToggleActive(item) }
-                    btnAction2.isVisible = true
+                    btnAction2.isVisible = !suspended
                     btnAction2.text = root.context.getString(R.string.action_edit)
                     btnAction2.setOnClickListener { onEdit(item) }
 

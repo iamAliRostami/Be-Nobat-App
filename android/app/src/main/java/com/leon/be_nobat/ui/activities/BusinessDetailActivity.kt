@@ -239,13 +239,26 @@ class BusinessDetailActivity : BaseActivity() {
         val tvSelectedBranchTitle = findViewById<TextView>(R.id.tvSelectedBranchTitle)
         val btnBook = findViewById<com.google.android.material.button.MaterialButton>(R.id.btnBook)
 
-        if (selectedBranch != null) {
-            cardSelectedBranchBanner?.isVisible = true
-            tvSelectedBranchTitle?.text = getString(R.string.selected_branch_banner_title, selectedBranch.name)
-            btnBook.text = getString(R.string.book_at_branch, selectedBranch.name)
-        } else {
+        if (b.isPlanExpired) {
+            findViewById<TextView>(R.id.errorText)?.apply {
+                isVisible = true
+                text = "این کسب‌وکار فعلاً در دسترس نیست و امکان ثبت نوبت آنلاین ندارد."
+            }
+            btnBook.isEnabled = false
+            btnBook.alpha = 0.55f
+            btnBook.text = "فعلاً در دسترس نیست"
             cardSelectedBranchBanner?.isVisible = false
-            btnBook.text = getString(R.string.book_now)
+        } else {
+            btnBook.isEnabled = true
+            btnBook.alpha = 1f
+            if (selectedBranch != null) {
+                cardSelectedBranchBanner?.isVisible = true
+                tvSelectedBranchTitle?.text = getString(R.string.selected_branch_banner_title, selectedBranch.name)
+                btnBook.text = getString(R.string.book_at_branch, selectedBranch.name)
+            } else {
+                cardSelectedBranchBanner?.isVisible = false
+                btnBook.text = getString(R.string.book_now)
+            }
         }
 
         // Social & Communication channels

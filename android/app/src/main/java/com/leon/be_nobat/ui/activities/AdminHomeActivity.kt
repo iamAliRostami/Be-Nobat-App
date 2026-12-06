@@ -26,6 +26,7 @@ class AdminHomeActivity : BaseActivity() {
     private val listBranchesUseCase: AdminListBranchesUseCase by inject()
     private val listBusinessesUseCase: AdminListBusinessesUseCase by inject()
     private lateinit var drawerLayout: androidx.drawerlayout.widget.DrawerLayout
+    private var allPlansExpired = false
     private lateinit var swipeRefresh: SwipeRefreshLayout
 
     override fun setupViews() {
@@ -51,21 +52,22 @@ class AdminHomeActivity : BaseActivity() {
         }
 
         findViewById<com.google.android.material.button.MaterialButton>(R.id.btnCalendar).setOnClickListener {
-            startActivity(Intent(this, AdminCalendarActivity::class.java))
+            if (checkNotSuspended()) startActivity(Intent(this, AdminCalendarActivity::class.java))
         }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.btnAnalytics)?.setOnClickListener {
-            startActivity(Intent(this, AdminAnalyticsActivity::class.java))
+            if (checkNotSuspended()) startActivity(Intent(this, AdminAnalyticsActivity::class.java))
         }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.btnServices)?.setOnClickListener {
-            startActivity(Intent(this, AdminServicesActivity::class.java))
+            if (checkNotSuspended()) startActivity(Intent(this, AdminServicesActivity::class.java))
         }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.btnBranches).setOnClickListener {
             startActivity(Intent(this, AdminBranchesActivity::class.java))
         }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.btnReviews).setOnClickListener {
-            startActivity(Intent(this, AdminReviewsActivity::class.java))
+            if (checkNotSuspended()) startActivity(Intent(this, AdminReviewsActivity::class.java))
         }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.btnShareBusiness)?.setOnClickListener {
+            if (!checkNotSuspended()) return@setOnClickListener
             val ctx = viewModel.state.value.context
             val memberships = ctx?.memberships.orEmpty()
 
@@ -138,38 +140,45 @@ class AdminHomeActivity : BaseActivity() {
             }
         }
         findViewById<android.view.View>(R.id.cardRevenue)?.setOnClickListener {
-            startActivity(Intent(this, AdminAnalyticsActivity::class.java))
+            if (checkNotSuspended()) startActivity(Intent(this, AdminAnalyticsActivity::class.java))
         }
 
         findViewById<android.view.View>(R.id.btnViewCalendarHeader)?.setOnClickListener {
-            startActivity(AdminCalendarActivity.createIntent(this))
+            if (checkNotSuspended()) startActivity(AdminCalendarActivity.createIntent(this))
         }
         findViewById<android.view.View>(R.id.cardAppointments)?.setOnClickListener {
-            startActivity(AdminCalendarActivity.createIntent(this))
+            if (checkNotSuspended()) startActivity(AdminCalendarActivity.createIntent(this))
         }
         findViewById<android.view.View>(R.id.cardPending)?.setOnClickListener {
-            startActivity(AdminCalendarActivity.createIntent(this, status = "Pending"))
+            if (checkNotSuspended()) startActivity(AdminCalendarActivity.createIntent(this, status = "Pending"))
         }
         findViewById<android.view.View>(R.id.cardUpcoming)?.setOnClickListener {
-            startActivity(AdminCalendarActivity.createIntent(this, status = "Confirmed"))
+            if (checkNotSuspended()) startActivity(AdminCalendarActivity.createIntent(this, status = "Confirmed"))
         }
         findViewById<android.view.View>(R.id.cardCompleted)?.setOnClickListener {
-            startActivity(AdminCalendarActivity.createIntent(this, status = "Completed"))
+            if (checkNotSuspended()) startActivity(AdminCalendarActivity.createIntent(this, status = "Completed"))
         }
         findViewById<android.view.View>(R.id.cardPendingReviews)?.setOnClickListener {
-            startActivity(Intent(this, AdminReviewsActivity::class.java))
+            if (checkNotSuspended()) startActivity(Intent(this, AdminReviewsActivity::class.java))
         }
         findViewById<android.view.View>(R.id.cardBusinesses)?.setOnClickListener {
             lifecycleScope.launch {
                 if (isPlatformAdmin()) {
                     startActivity(Intent(this@AdminHomeActivity, PlatformBusinessesActivity::class.java))
-                } else {
+                } else if (checkNotSuspended()) {
                     startActivity(Intent(this@AdminHomeActivity, AdminServicesActivity::class.java))
                 }
             }
         }
+        refreshSubscriptionSuspension()
         findViewById<android.view.View>(R.id.cardBranches)?.setOnClickListener {
-            startActivity(Intent(this, AdminBranchesActivity::class.java))
+            lifecycleScope.launch {
+                if (allPlansExpired && !canManageBusiness()) {
+                    showSuspendedDialog()
+                } else {
+                    startActivity(Intent(this@AdminHomeActivity, AdminBranchesActivity::class.java))
+                }
+            }
         }
 
         findViewById<android.view.View>(R.id.cardError)?.setOnClickListener {
@@ -191,6 +200,55 @@ class AdminHomeActivity : BaseActivity() {
     override fun onResume() {
         super.onResume()
         viewModel.load()
+    }
+
+    override fun isPlanExpiredLock(): Boolean = allPlansExpired
+
+    private fun checkNotSuspended(): Boolean {
+        if (!allPlansExpired) return true
+        showSuspendedDialog()
+        return false
+    }
+
+    private fun showSuspendedDialog() {
+        lifecycleScope.launch {
+            val canManage = canManageBusiness()
+            val builder = com.google.android.material.dialog.MaterialAlertDialogBuilder(this@AdminHomeActivity)
+                .setTitle("حساب مدیریتی در حالت تعلیق است")
+            if (canManage) {
+                builder
+                    .setMessage("اشتراک کسب‌وکار یا شعبه شما منقضی شده است. تا زمان تمدید یا ارتقای پلن، سایر امکانات به حالت تعلیق درآمده و تنها امکان تمدید فعال است.")
+                    .setPositiveButton("تمدید پلن کسب‌وکار") { _, _ ->
+                        startActivity(AdminBusinessEditActivity.createIntent(this@AdminHomeActivity))
+                    }
+                    .setNeutralButton("تمدید پلن شعب") { _, _ ->
+                        startActivity(Intent(this@AdminHomeActivity, AdminBranchesActivity::class.java))
+                    }
+                    .setNegativeButton(android.R.string.cancel, null)
+            } else {
+                builder
+                    .setMessage("اشتراک کسب‌وکار یا شعبه شما منقضی شده است. لطفاً از مدیر یا مالک کسب‌وکار بخواهید نسبت به تمدید اشتراک اقدام کند.")
+                    .setPositiveButton("متوجه شدم", null)
+            }
+            builder.show()
+        }
+    }
+
+    private fun refreshSubscriptionSuspension() {
+        lifecycleScope.launch {
+            if (isPlatformAdmin()) {
+                allPlansExpired = false
+                return@launch
+            }
+            val businesses = listBusinessesUseCase(pageSize = 100).getOrNull()?.items.orEmpty()
+            val branches = listBranchesUseCase(pageSize = 100).getOrNull()?.items.orEmpty()
+            allPlansExpired = (businesses.isNotEmpty() || branches.isNotEmpty()) &&
+                businesses.all { it.isPlanExpired } &&
+                branches.all { it.isPlanExpired }
+            if (allPlansExpired) {
+                showSuspendedDialog()
+            }
+        }
     }
 
     override fun observeViewModel() {

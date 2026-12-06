@@ -743,8 +743,9 @@ class BeNobatApiClient(
     }
 
     /** POST /platform/business-requests/{id}/approve. */
-    suspend inline fun <reified T> platformApproveBusinessRequest(id: String): Result<T> =
-        postEmpty("/platform/business-requests/$id/approve")
+    suspend inline fun <reified T> platformApproveBusinessRequest(id: String, body: JsonObject? = null): Result<T> =
+        if (body != null) post("/platform/business-requests/$id/approve", body)
+        else postEmpty("/platform/business-requests/$id/approve")
 
     /** POST /platform/business-requests/{id}/reject. */
     suspend inline fun <reified T> platformRejectBusinessRequest(id: String, body: JsonObject): Result<T> =

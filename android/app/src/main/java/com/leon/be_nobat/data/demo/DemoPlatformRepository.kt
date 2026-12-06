@@ -117,10 +117,25 @@ class DemoPlatformRepository(private val dataStore: DemoDataStore, private val t
         requireAdmin()
         dataStore.update { s ->
             require(s.businesses.any { it.id == id })
-            require(!(s.branches.any { it.businessId == id } || s.services.any { it.businessId == id } || s.appointments.any { it.businessId == id })) {
-                "Ø§Ø¨ØªØ¯Ø§ ÙˆØ§Ø¨Ø³ØªÚ¯ÛŒâ€ŒÙ‡Ø§ Ø±Ø§ Ø­Ø°Ù Ú©Ù†ÛŒØ¯ ÛŒØ§ Ø§ÛŒÙ† Ù…ÙˆØ±Ø¯ Ø±Ø§ ØºÛŒØ±ÙØ¹Ø§Ù„ Ú©Ù†ÛŒØ¯."
-            }
-            s.copy(businesses = s.businesses.filterNot { it.id == id }, favorites = s.favorites - id) to Unit
+            val branchIds = s.branches.filter { it.businessId == id }.map { it.id }.toSet()
+            val serviceIds = s.services.filter { it.businessId == id }.map { it.id }.toSet()
+            s.copy(
+                businesses = s.businesses.filterNot { it.id == id },
+                branches = s.branches.filterNot { it.businessId == id },
+                services = s.services.filterNot { it.businessId == id },
+                branchServices = s.branchServices.filterNot { it.branchId in branchIds || it.serviceId in serviceIds },
+                resources = s.resources.filterNot { it.branchId in branchIds },
+                memberships = s.memberships.filterNot { it.branchId in branchIds },
+                availabilities = s.availabilities.filterNot { it.businessId == id },
+                appointments = s.appointments.filterNot { it.businessId == id || it.branchId in branchIds || it.serviceId in serviceIds },
+                reviews = s.reviews.filterNot { it.businessId == id },
+                customerReviews = s.customerReviews.filterNot { it.businessId == id },
+                favorites = s.favorites - id,
+                userFavorites = s.userFavorites.mapValues { (_, favs) -> favs - id },
+                businessRequests = s.businessRequests.map {
+                    if (it.approvedBusinessId == id) it.copy(approvedBusinessId = null) else it
+                },
+            ) to Unit
         }
     }
 
@@ -407,12 +422,23 @@ class DemoPlatformRepository(private val dataStore: DemoDataStore, private val t
         }
     }
 
-    override suspend fun approveBusinessRequest(id: String): Result<BusinessRequest> = runCatching {
+    override suspend fun approveBusinessRequest(id: String, planType: String?): Result<BusinessRequest> = runCatching {
         simulateNetworkDelay()
         requireAdmin()
         dataStore.update { s ->
             val req = s.businessRequests.firstOrNull { it.id == id } ?: error("Ø¯Ø±Ø®ÙˆØ§Ø³Øª ÛŒØ§ÙØª Ù†Ø´Ø¯.")
             require(req.status == "Pending") { "Ø¯Ø±Ø®ÙˆØ§Ø³Øª Ù‚Ø¨Ù„Ø§Ù‹ Ø¨Ø±Ø±Ø³ÛŒ Ø´Ø¯Ù‡ Ø§Ø³Øª." }
+
+            val effectivePlan = planType?.takeIf { it.isNotBlank() } ?: req.planType
+            val existingBizId = req.approvedBusinessId
+            if (!existingBizId.isNullOrBlank() && s.businesses.any { it.id == existingBizId }) {
+                val approvedReq = req.copy(status = "Approved", planType = effectivePlan)
+                return@update s.copy(
+                    businesses = s.businesses.map { if (it.id == existingBizId) it.copy(planType = effectivePlan) else it },
+                    branches = s.branches.map { if (it.businessId == existingBizId) it.copy(planType = effectivePlan) else it },
+                    businessRequests = s.businessRequests.map { if (it.id == id) approvedReq else it },
+                ) to approvedReq
+            }
 
             val bizId = demoId()
             val branchId = demoId()
