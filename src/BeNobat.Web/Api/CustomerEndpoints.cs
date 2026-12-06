@@ -91,7 +91,10 @@ public static class CustomerEndpoints
                 Rubika: p.Rubika,
                 WhatsApp: p.WhatsApp,
                 LinkedIn: p.LinkedIn,
-                Aparat: p.Aparat
+                Aparat: p.Aparat,
+                DiscountPercent3Months: p.DiscountPercent3Months,
+                DiscountPercent6Months: p.DiscountPercent6Months,
+                DiscountPercent12Months: p.DiscountPercent12Months
             ));
         }).AllowAnonymous();
         var customer = root.MapGroup("").RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = MobileAuthentication.Scheme });

@@ -421,17 +421,65 @@ html[data-theme="dark"][data-sidebar-collapsed="true"] .sidebar-badge-count {
 
             var isPlatformAdmin = user.IsInRole(AppRoles.PlatformAdmin);
 
-            // نوبت‌های در انتظار تایید
-            pendingAppointmentsCount = await db.Appointments
-                .AsNoTracking()
-                .Where(a => a.Status == AppointmentStatus.Pending)
-                .CountAsync();
+            // نوبت‌های در انتظار تایید و نظرات در انتظار تایید بر اساس دسترسی کاربر
+            if (isPlatformAdmin)
+            {
+                pendingAppointmentsCount = await db.Appointments
+                    .AsNoTracking()
+                    .Where(a => a.Status == AppointmentStatus.Pending)
+                    .CountAsync();
 
-            // نظرات در انتظار تایید
-            pendingReviewsCount = await db.Reviews
-                .AsNoTracking()
-                .Where(r => r.Status == ReviewStatus.Pending)
-                .CountAsync();
+                pendingReviewsCount = await db.Reviews
+                    .AsNoTracking()
+                    .Where(r => r.Status == ReviewStatus.Pending)
+                    .CountAsync();
+            }
+            else if (userId.HasValue)
+            {
+                var uidVal = userId.Value;
+                var userMemberships = await db.BranchMemberships
+                    .AsNoTracking()
+                    .Where(m => m.UserId == uidVal && m.DeletedAt == null && m.Branch.DeletedAt == null && m.Branch.Business.DeletedAt == null)
+                    .Select(m => new { m.BranchId, m.Role })
+                    .ToListAsync();
+
+                var managerBranchIds = userMemberships
+                    .Where(m => m.Role.Contains(AppRoles.Owner, StringComparison.OrdinalIgnoreCase) ||
+                                m.Role.Contains(AppRoles.Manager, StringComparison.OrdinalIgnoreCase))
+                    .Select(m => m.BranchId)
+                    .Distinct()
+                    .ToList();
+
+                var staffOnlyBranchIds = userMemberships
+                    .Where(m => m.Role.Contains(AppRoles.Staff, StringComparison.OrdinalIgnoreCase))
+                    .Select(m => m.BranchId)
+                    .Except(managerBranchIds)
+                    .Distinct()
+                    .ToList();
+
+                if (managerBranchIds.Count > 0 || staffOnlyBranchIds.Count > 0)
+                {
+                    pendingAppointmentsCount = await db.Appointments
+                        .AsNoTracking()
+                        .Where(a => a.Status == AppointmentStatus.Pending &&
+                                    a.Branch.DeletedAt == null &&
+                                    a.Branch.Business.DeletedAt == null &&
+                                    (managerBranchIds.Contains(a.BranchId) ||
+                                     (staffOnlyBranchIds.Contains(a.BranchId) && a.Resource != null && a.Resource.UserId == uidVal)))
+                        .CountAsync();
+                }
+
+                if (managerBranchIds.Count > 0)
+                {
+                    pendingReviewsCount = await db.Reviews
+                        .AsNoTracking()
+                        .Where(r => r.DeletedAt == null &&
+                                    r.Status == ReviewStatus.Pending &&
+                                    r.BranchId.HasValue &&
+                                    managerBranchIds.Contains(r.BranchId.Value))
+                        .CountAsync();
+                }
+            }
 
             if (isPlatformAdmin)
             {

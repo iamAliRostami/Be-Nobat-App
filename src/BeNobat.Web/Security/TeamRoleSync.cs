@@ -43,7 +43,9 @@ public static class TeamRoleSync
 
         if (toRemove.Count > 0) Ensure(await users.RemoveFromRolesAsync(user, toRemove));
         if (toAdd.Count > 0) Ensure(await users.AddToRolesAsync(user, toAdd));
-        if (toRemove.Count > 0 || toAdd.Count > 0) Ensure(await users.UpdateSecurityStampAsync(user));
+        // Do not rotate SecurityStamp here: MobileBearerHandler loads fresh roles on every request
+        // and rotating the stamp revokes the customer's active mobile/web session when a business
+        // is approved or deleted.
 
         await EnsureStaffResourcesAsync(db, user);
     }

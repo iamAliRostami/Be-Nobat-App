@@ -1520,15 +1520,27 @@ public static class ManagementEndpoints
 
     private static async Task<IResult> CreateWalkInAppointment(WalkInAppointmentInput input, AppDbContext db, ApiScope scope, UserManager<AppUser> userManager, CancellationToken ct)
     {
-        if (input.BranchId == Guid.Empty || input.ServiceId == Guid.Empty)
-            return Invalid("شعبه و نوع خدمت الزامی هستند.");
+        var requestedServiceIds = (input.ServiceIds is { Count: > 0 }
+                ? input.ServiceIds
+                : input.ServiceId is { } sid && sid != Guid.Empty ? [sid] : Array.Empty<Guid>())
+            .Where(id => id != Guid.Empty)
+            .Distinct()
+            .ToList();
+
+        if (input.BranchId == Guid.Empty || requestedServiceIds.Count == 0)
+            return Invalid("شعبه و حداقل یک نوع خدمت الزامی هستند.");
 
         var branch = await scope.Branches(true).SingleOrDefaultAsync(b => b.Id == input.BranchId, ct);
         if (branch is null) return Missing();
         if (await EnsureActivePlanForBranchAsync(db, scope, branch.Id, ct) is { } planErr) return planErr;
 
-        var service = await db.Services.SingleOrDefaultAsync(s => s.Id == input.ServiceId && s.DeletedAt == null, ct);
-        if (service is null) return Missing();
+        var services = await db.Services
+            .Where(s => requestedServiceIds.Contains(s.Id) && s.DeletedAt == null)
+            .ToListAsync(ct);
+        if (services.Count != requestedServiceIds.Count) return Missing();
+
+        var servicesById = services.ToDictionary(s => s.Id);
+        var orderedServices = requestedServiceIds.Select(id => servicesById[id]).ToList();
 
         AppUser? customer = null;
         if (!string.IsNullOrWhiteSpace(input.PhoneNumber) && UserInputValidation.TryNormalizeIranianMobile(input.PhoneNumber, out var phone))
@@ -1557,18 +1569,20 @@ public static class ManagementEndpoints
             await userManager.AddToRoleAsync(customer, AppRoles.Customer);
         }
 
+        var totalDurationMinutes = orderedServices.Sum(s => s.DurationMinutes);
+        var totalPrice = orderedServices.Sum(s => s.Price);
         var start = input.StartsAt.ToUniversalTime();
-        var end = start.AddMinutes(service.DurationMinutes);
+        var end = start.AddMinutes(totalDurationMinutes);
 
         var appointment = new Appointment
         {
             BranchId = branch.Id,
-            ServiceId = service.Id,
+            ServiceId = orderedServices[0].Id,
             ResourceId = input.ResourceId,
             CustomerId = customer.Id,
             StartsAt = start,
             EndsAt = end,
-            FinalPrice = service.Price,
+            FinalPrice = totalPrice,
             Currency = "IRR",
             Status = AppointmentStatus.Confirmed,
             CustomerNote = string.IsNullOrWhiteSpace(input.Note) ? "مراجعه حضوری / متفرقه" : input.Note.Trim(),
@@ -1576,12 +1590,15 @@ public static class ManagementEndpoints
             UpdatedAt = DateTimeOffset.UtcNow
         };
 
-        appointment.Services.Add(new AppointmentService
+        foreach (var service in orderedServices)
         {
-            ServiceId = service.Id,
-            Price = service.Price,
-            DurationMinutes = service.DurationMinutes
-        });
+            appointment.Services.Add(new AppointmentService
+            {
+                ServiceId = service.Id,
+                Price = service.Price,
+                DurationMinutes = service.DurationMinutes
+            });
+        }
 
         db.Appointments.Add(appointment);
         await db.SaveChangesAsync(ct);
@@ -1941,7 +1958,11 @@ public static class ManagementEndpoints
     private static async Task<IResult> GetPlatformPricing(AppDbContext db, CancellationToken ct)
     {
         var p = await db.GetPlatformPricingAsync(ct);
-        return Results.Ok(new PlatformPricingDto(p.BaseBusinessPrice, p.ExtraBranchPrice, p.CardNumber, p.Iban, p.AccountHolder, p.PaymentInstructions, p.BankName, p.AccountNumber));
+        return Results.Ok(new PlatformPricingDto(
+            p.BaseBusinessPrice, p.ExtraBranchPrice, p.CardNumber, p.Iban, p.AccountHolder, p.PaymentInstructions, p.BankName, p.AccountNumber,
+            DiscountPercent3Months: p.DiscountPercent3Months,
+            DiscountPercent6Months: p.DiscountPercent6Months,
+            DiscountPercent12Months: p.DiscountPercent12Months));
     }
 
     private static async Task<IResult> UpdatePlatformPricing(PlatformPricingInput input, AppDbContext db, CancellationToken ct)
@@ -1959,7 +1980,11 @@ public static class ManagementEndpoints
         if (!string.IsNullOrWhiteSpace(input.AccountNumber)) p.AccountNumber = input.AccountNumber.Trim();
         p.UpdatedAt = DateTimeOffset.UtcNow;
         await db.SaveChangesAsync(ct);
-        return Results.Ok(new PlatformPricingDto(p.BaseBusinessPrice, p.ExtraBranchPrice, p.CardNumber, p.Iban, p.AccountHolder, p.PaymentInstructions, p.BankName, p.AccountNumber));
+        return Results.Ok(new PlatformPricingDto(
+            p.BaseBusinessPrice, p.ExtraBranchPrice, p.CardNumber, p.Iban, p.AccountHolder, p.PaymentInstructions, p.BankName, p.AccountNumber,
+            DiscountPercent3Months: p.DiscountPercent3Months,
+            DiscountPercent6Months: p.DiscountPercent6Months,
+            DiscountPercent12Months: p.DiscountPercent12Months));
     }
 
     private static async Task<IResult> GetPlatformSettings(AppDbContext db, CancellationToken ct)
@@ -2658,6 +2683,7 @@ public static class ManagementEndpoints
         int unreadContactMessages = 0;
         int pendingPasswordResets = 0;
 
+        int? businessPlanDaysLeft = null;
         if (scope.IsPlatform)
         {
             pendingRequests = await db.BusinessRequests.CountAsync(r => r.Status == BusinessRequestStatus.Pending, ct);
@@ -2669,6 +2695,23 @@ public static class ManagementEndpoints
         {
             var myBranchIds = await scope.Branches(managed: true).Select(b => b.Id).ToListAsync(ct);
             pendingMyBranches = await db.Branches.IgnoreQueryFilters().CountAsync(b => myBranchIds.Contains(b.Id) && !b.IsApproved && b.DeletedAt == null, ct);
+
+            var myBusinessPlanExpiresAt = await db.BranchMemberships
+                .AsNoTracking()
+                .Where(m => m.UserId == scope.UserId && m.DeletedAt == null &&
+                            m.Branch.DeletedAt == null && m.Branch.Business.DeletedAt == null &&
+                            (m.Role == AppRoles.Owner || m.Role == AppRoles.Manager))
+                .Select(m => m.Branch.Business.PlanExpiresAt)
+                .FirstOrDefaultAsync(ct);
+
+            if (myBusinessPlanExpiresAt.HasValue)
+            {
+                var days = (int)Math.Ceiling((myBusinessPlanExpiresAt.Value - DateTimeOffset.UtcNow).TotalDays);
+                if (days <= 7)
+                {
+                    businessPlanDaysLeft = days;
+                }
+            }
         }
 
         var eligibleMessages = await db.AdminBroadcastMessages
@@ -2704,7 +2747,8 @@ public static class ManagementEndpoints
             unreadContactMessages,
             pendingPasswordResets,
             unreadBroadcasts,
-            highestBroadcastPriority = highestPriority
+            highestBroadcastPriority = highestPriority,
+            businessPlanDaysLeft
         });
     }
 
@@ -3134,8 +3178,8 @@ public sealed record PlatformPricingDto(
     string MyketUrl = "",
     string DirectApkUrl = "",
     int DiscountPercent3Months = 10,
-    int DiscountPercent6Months = 20,
-    int DiscountPercent12Months = 30
+    int DiscountPercent6Months = 15,
+    int DiscountPercent12Months = 20
 );
 public sealed record PlatformPricingInput(decimal BaseBusinessPrice, decimal ExtraBranchPrice, string CardNumber, string Iban, string AccountHolder, string PaymentInstructions, string BankName = "", string AccountNumber = "");
 public sealed record PlatformSettingsDto(
@@ -3171,8 +3215,8 @@ public sealed record PlatformSettingsDto(
     string MyketUrl = "",
     string DirectApkUrl = "",
     int DiscountPercent3Months = 10,
-    int DiscountPercent6Months = 20,
-    int DiscountPercent12Months = 30
+    int DiscountPercent6Months = 15,
+    int DiscountPercent12Months = 20
 );
 public sealed record PlatformSettingsInput(
     decimal BaseBusinessPrice,
@@ -3207,8 +3251,8 @@ public sealed record PlatformSettingsInput(
     string MyketUrl = "",
     string DirectApkUrl = "",
     int DiscountPercent3Months = 10,
-    int DiscountPercent6Months = 20,
-    int DiscountPercent12Months = 30
+    int DiscountPercent6Months = 15,
+    int DiscountPercent12Months = 20
 );
 public sealed record RequestedBranchDto(string Name, string Address);
 public sealed record ReceiptUploadInput(string? TrackingCode, string ContentType, string? DataBase64 = null, string? ImageBase64 = null, string? PlanType = null, int? PlanDurationMonths = null)
@@ -3226,7 +3270,7 @@ public sealed record ApproveBusinessRequestInput(string? PlanType = null);
 public sealed record ContactMessageReadInput(bool IsRead = true);
 public sealed record ContactMessageReplyInput(string Reply);
 public sealed record AnnouncementCreateInput(string Title, string Content, string Priority = "Normal", Guid? TargetUserId = null);
-public sealed record WalkInAppointmentInput(Guid BranchId, Guid ServiceId, Guid? ResourceId, DateTimeOffset StartsAt, string? CustomerName, string? PhoneNumber, string? Note);
+public sealed record WalkInAppointmentInput(Guid BranchId, Guid? ServiceId, Guid? ResourceId, DateTimeOffset StartsAt, string? CustomerName, string? PhoneNumber, string? Note, IReadOnlyList<Guid>? ServiceIds = null);
 public sealed record AppReleaseDto(Guid Id, string VersionName, int VersionCode, string ReleaseNotes, bool IsForceUpdate, bool IsActive, string? ApkFileName, long? ApkFileSize, string? ExternalDownloadUrl, string? BazaarPackageName, DateTimeOffset CreatedAt, bool HasApkFile);
 public sealed record AppReleaseCreateInput(string VersionName, int VersionCode, string ReleaseNotes = "", bool IsForceUpdate = false, bool IsActive = true, string? ExternalDownloadUrl = null, string? BazaarPackageName = "com.leon.be_nobat", string? ApkFileName = null, string? ApkBase64 = null);
 public sealed record AppReleaseUpdateInput(string VersionName, int VersionCode, string ReleaseNotes = "", bool IsForceUpdate = false, bool IsActive = true, string? ExternalDownloadUrl = null, string? BazaarPackageName = "com.leon.be_nobat", string? ApkFileName = null, string? ApkBase64 = null);

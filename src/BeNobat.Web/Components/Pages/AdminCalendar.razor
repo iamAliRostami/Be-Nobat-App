@@ -340,14 +340,35 @@
                         }
                     </select>
                 </label>
-                <label>خدمت
-                    <select @bind="WalkIn.ServiceId">
-                        @foreach (var svc in AvailableBranchServices)
+                <div class="walkin-services-field">
+                    <span class="walkin-field-label">خدمات (امکان انتخاب چند خدمت)</span>
+                    @if (AvailableBranchServices.Count == 0)
+                    {
+                        <small class="form-hint">برای این شعبه خدمتی یافت نشد.</small>
+                    }
+                    else
+                    {
+                        <div class="walkin-services-list">
+                            @foreach (var svc in AvailableBranchServices)
+                            {
+                                var isChecked = WalkIn.ServiceIds.Contains(svc.Id);
+                                <label class="walkin-service-item @(isChecked ? "selected" : "")">
+                                    <input type="checkbox" checked="@isChecked" @onchange="() => ToggleWalkInService(svc.Id)" />
+                                    <span class="walkin-service-name">@svc.Name</span>
+                                    <span class="walkin-service-meta">@LocalizedDate.FormatNumber(svc.Price, UiLocale.Language, "N0") تومان • @LocalizedDate.LocalizeDigits(svc.DurationMinutes.ToString(), UiLocale.Language) دقیقه</span>
+                                </label>
+                            }
+                        </div>
+                        @if (SelectedWalkInServices.Count > 0)
                         {
-                            <option value="@svc.Id">@svc.Name (@LocalizedDate.FormatNumber(svc.Price, UiLocale.Language, "N0") تومان - @svc.DurationMinutes دقیقه)</option>
+                            var totalMinutes = SelectedWalkInServices.Sum(s => s.DurationMinutes);
+                            var totalPrice = SelectedWalkInServices.Sum(s => s.Price);
+                            <small class="form-hint walkin-services-summary">
+                                @LocalizedDate.LocalizeDigits(SelectedWalkInServices.Count.ToString(), UiLocale.Language) خدمت انتخاب شده • مجموع زمان: @LocalizedDate.LocalizeDigits(totalMinutes.ToString(), UiLocale.Language) دقیقه • جمع مبلغ: @LocalizedDate.FormatNumber(totalPrice, UiLocale.Language, "N0") تومان
+                            </small>
                         }
-                    </select>
-                </label>
+                    }
+                </div>
                 <div class="form-row-2">
                     <label>تاریخ نوبت
                         <CalendarPicker @bind-Value="WalkInDate" @bind-Value:after="OnWalkInContextChanged" Language="@UiLocale.Language" />
@@ -484,9 +505,20 @@
         public string? CustomerName { get; set; }
         public string? PhoneNumber { get; set; }
         public Guid BranchId { get; set; }
-        public Guid ServiceId { get; set; }
+        public HashSet<Guid> ServiceIds { get; set; } = [];
         public Guid? ResourceId { get; set; }
         public string? Note { get; set; }
+    }
+
+    private IReadOnlyList<Service> SelectedWalkInServices =>
+        AvailableBranchServices.Where(s => WalkIn.ServiceIds.Contains(s.Id)).ToList();
+
+    private void ToggleWalkInService(Guid serviceId)
+    {
+        if (!WalkIn.ServiceIds.Add(serviceId))
+        {
+            WalkIn.ServiceIds.Remove(serviceId);
+        }
     }
 
     private async Task OpenWalkInDialog(TimeOnly? slotTime)
@@ -582,9 +614,10 @@
                 .OrderBy(s => s.SortOrder).ThenBy(s => s.Name)
                 .ToListAsync(token);
             AvailableBranchServices = services;
+            WalkIn.ServiceIds.Clear();
             if (services.Count > 0)
             {
-                WalkIn.ServiceId = services[0].Id;
+                WalkIn.ServiceIds.Add(services[0].Id);
             }
 
             var resources = await db.Resources
@@ -599,9 +632,9 @@
 
     private async Task SubmitWalkIn()
     {
-        if (WalkIn.BranchId == Guid.Empty || WalkIn.ServiceId == Guid.Empty)
+        if (WalkIn.BranchId == Guid.Empty || WalkIn.ServiceIds.Count == 0)
         {
-            WalkInError = "لطفاً شعبه و نوع خدمت را انتخاب کنید.";
+            WalkInError = "لطفاً شعبه و حداقل یک نوع خدمت را انتخاب کنید.";
             return;
         }
 
@@ -616,11 +649,14 @@
             var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
 
             var branch = await db.Branches.FirstOrDefaultAsync(b => b.Id == WalkIn.BranchId);
-            var service = await db.Services.FirstOrDefaultAsync(s => s.Id == WalkIn.ServiceId && s.DeletedAt == null);
+            var selectedServices = await db.Services
+                .Where(s => WalkIn.ServiceIds.Contains(s.Id) && s.DeletedAt == null)
+                .OrderBy(s => s.SortOrder).ThenBy(s => s.Name)
+                .ToListAsync();
 
-            if (branch is null || service is null)
+            if (branch is null || selectedServices.Count == 0)
             {
-                WalkInError = "شعبه یا خدمت نامعتبر است.";
+                WalkInError = "شعبه یا خدمات انتخاب‌شده نامعتبر است.";
                 return;
             }
 
@@ -654,18 +690,20 @@
                 await userManager.AddToRoleAsync(customer, AppRoles.Customer);
             }
 
+            var totalDurationMinutes = selectedServices.Sum(s => s.DurationMinutes);
+            var totalPrice = selectedServices.Sum(s => s.Price);
             var startsAt = BranchClock.FromLocal(WalkInDate, time, branch.TimeZoneId);
-            var endsAt = startsAt.AddMinutes(service.DurationMinutes);
+            var endsAt = startsAt.AddMinutes(totalDurationMinutes);
 
             var appointment = new Appointment
             {
                 BranchId = branch.Id,
-                ServiceId = service.Id,
+                ServiceId = selectedServices[0].Id,
                 ResourceId = WalkIn.ResourceId,
                 CustomerId = customer.Id,
                 StartsAt = startsAt,
                 EndsAt = endsAt,
-                FinalPrice = service.Price,
+                FinalPrice = totalPrice,
                 Currency = "IRR",
                 Status = AppointmentStatus.Confirmed,
                 CustomerNote = string.IsNullOrWhiteSpace(WalkIn.Note) ? "مراجعه حضوری / متفرقه" : WalkIn.Note.Trim(),
@@ -673,12 +711,15 @@
                 UpdatedAt = DateTimeOffset.UtcNow
             };
 
-            appointment.Services.Add(new AppointmentService
+            foreach (var service in selectedServices)
             {
-                ServiceId = service.Id,
-                Price = service.Price,
-                DurationMinutes = service.DurationMinutes
-            });
+                appointment.Services.Add(new AppointmentService
+                {
+                    ServiceId = service.Id,
+                    Price = service.Price,
+                    DurationMinutes = service.DurationMinutes
+                });
+            }
 
             db.Appointments.Add(appointment);
             await db.SaveChangesAsync();

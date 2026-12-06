@@ -278,11 +278,18 @@
         ReceivedCount = ratings.Count;
         ReceivedRating = ratings.Count == 0 ? null : ratings.Average(x => (double)x);
 
+        var hasManagerMembership = await db.BranchMemberships.AsNoTracking()
+            .AnyAsync(m => m.UserId == userId && m.DeletedAt == null &&
+                           (m.Role == AppRoles.Owner || m.Role == AppRoles.Manager));
+        var hasStaffMembership = await db.BranchMemberships.AsNoTracking()
+            .AnyAsync(m => m.UserId == userId && m.DeletedAt == null && m.Role == AppRoles.Staff);
+
         IsAlreadyManager = await users.IsInRoleAsync(User, AppRoles.Owner) ||
                            await users.IsInRoleAsync(User, AppRoles.Manager) ||
-                           await users.IsInRoleAsync(User, AppRoles.PlatformAdmin);
+                           await users.IsInRoleAsync(User, AppRoles.PlatformAdmin) ||
+                           hasManagerMembership;
 
-        IsStaffOnly = !IsAlreadyManager && await users.IsInRoleAsync(User, AppRoles.Staff);
+        IsStaffOnly = !IsAlreadyManager && (await users.IsInRoleAsync(User, AppRoles.Staff) || hasStaffMembership);
 
         if (!IsAlreadyManager)
         {
