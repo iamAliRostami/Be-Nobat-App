@@ -86,6 +86,7 @@ public static class ManagementEndpoints
         admin.MapGet("/appointments/{id:guid}", GetAppointment);
         admin.MapGet("/appointments/{id:guid}/reschedule-options", GetRescheduleOptions);
         admin.MapPut("/appointments/{id:guid}/status", ChangeAppointmentStatus);
+        admin.MapPost("/appointments/{id:guid}/move", MoveAppointment);
         admin.MapPost("/appointments/walk-in", CreateWalkInAppointment);
         admin.MapGet("/reviews", ListReviews);
         admin.MapPut("/reviews/{id:guid}/moderation", ModerateReview);
@@ -1515,6 +1516,33 @@ public static class ManagementEndpoints
             item.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
         }
+        return await GetAppointment(id, scope, ct);
+    }
+
+    private static async Task<IResult> MoveAppointment(Guid id, MoveAppointmentInput input, AppDbContext db, ApiScope scope, CancellationToken ct)
+    {
+        var item = await scope.Appointments().SingleOrDefaultAsync(a => a.Id == id, ct);
+        if (item is null) return Missing();
+        if (await EnsureActivePlanForBranchAsync(db, scope, item.BranchId, ct) is { } planErr) return planErr;
+
+        var result = await AppointmentMoveService.MoveOrSwapAsync(
+            db,
+            id,
+            input.TargetStartsAt,
+            input.SwapWithAppointmentId,
+            input.AllowOverlap,
+            ct);
+
+        if (!result.Success)
+        {
+            return result.StatusCode switch
+            {
+                404 => Missing(),
+                400 => Invalid(result.Error ?? "درخواست نامعتبر است."),
+                _ => Conflict(result.Error ?? "امکان جابجایی نوبت وجود ندارد.")
+            };
+        }
+
         return await GetAppointment(id, scope, ct);
     }
 
@@ -3271,6 +3299,7 @@ public sealed record ContactMessageReadInput(bool IsRead = true);
 public sealed record ContactMessageReplyInput(string Reply);
 public sealed record AnnouncementCreateInput(string Title, string Content, string Priority = "Normal", Guid? TargetUserId = null);
 public sealed record WalkInAppointmentInput(Guid BranchId, Guid? ServiceId, Guid? ResourceId, DateTimeOffset StartsAt, string? CustomerName, string? PhoneNumber, string? Note, IReadOnlyList<Guid>? ServiceIds = null);
+public sealed record MoveAppointmentInput(DateTimeOffset TargetStartsAt, Guid? SwapWithAppointmentId = null, bool AllowOverlap = false);
 public sealed record AppReleaseDto(Guid Id, string VersionName, int VersionCode, string ReleaseNotes, bool IsForceUpdate, bool IsActive, string? ApkFileName, long? ApkFileSize, string? ExternalDownloadUrl, string? BazaarPackageName, DateTimeOffset CreatedAt, bool HasApkFile);
 public sealed record AppReleaseCreateInput(string VersionName, int VersionCode, string ReleaseNotes = "", bool IsForceUpdate = false, bool IsActive = true, string? ExternalDownloadUrl = null, string? BazaarPackageName = "com.leon.be_nobat", string? ApkFileName = null, string? ApkBase64 = null);
 public sealed record AppReleaseUpdateInput(string VersionName, int VersionCode, string ReleaseNotes = "", bool IsForceUpdate = false, bool IsActive = true, string? ExternalDownloadUrl = null, string? BazaarPackageName = "com.leon.be_nobat", string? ApkFileName = null, string? ApkBase64 = null);
