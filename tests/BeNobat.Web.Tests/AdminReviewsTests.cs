@@ -44,8 +44,8 @@ public sealed class AdminReviewsTests
             Assert.Contains("benobat.\"BranchMemberships\"", sql);
             Assert.Contains("EXISTS", sql);
             Assert.Contains(userId.ToString(), sql);
-            Assert.Contains("'Owner'", sql);
-            Assert.Contains("'Manager'", sql);
+            Assert.Contains("\"Role\" LIKE '%Owner%'", sql);
+            Assert.Contains("\"Role\" LIKE '%Manager%'", sql);
             Assert.Contains("\"BranchId\"", sql);
         }
         else

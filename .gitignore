@@ -1,5 +1,7 @@
 Be-Nobat-App.zip
 *.mp4
+# Required Android runtime resource
+!/android/app/src/main/res/raw/benobat_splash.mp4
 Be-Nobat-App-fixed.zip
 Be-Nobat-App-reviewed.zip
 

@@ -45,12 +45,12 @@ public sealed class MobileApiSecurityTests
 
         Assert.Contains(user.ToString(), branches);
         Assert.Contains("benobat.\"BranchMemberships\"", branches);
-        Assert.Contains("'Owner'", branches);
-        Assert.Contains("'Manager'", branches);
+        Assert.Contains("\"Role\" LIKE '%Owner%'", branches);
+        Assert.Contains("\"Role\" LIKE '%Manager%'", branches);
         Assert.Contains("benobat.\"Businesses\"", branches);
         Assert.Contains("\"DeletedAt\" IS NULL", branches);
         Assert.Contains("\"UserId\"", appointments);
-        Assert.Contains("'Staff'", appointments);
+        Assert.Contains("\"Role\" LIKE '%Staff%'", appointments);
         Assert.Contains("\"BranchId\"", reviews);
         Assert.False(scope.IsPlatform);
     }

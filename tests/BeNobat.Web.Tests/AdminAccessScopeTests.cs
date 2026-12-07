@@ -32,9 +32,9 @@ public sealed class AdminAccessScopeTests
         Assert.Contains("LockoutEnd", claimedAdmin);
         Assert.Contains("SecurityStamp", claimedAdmin);
         Assert.Contains("old-stamp", claimedAdmin);
-        Assert.Contains("'Owner'", claimedAdmin);
-        Assert.Contains("'Manager'", claimedAdmin);
-        Assert.DoesNotContain("'Staff'", claimedAdmin);
+        Assert.Contains("\"Role\" LIKE '%Owner%'", claimedAdmin);
+        Assert.Contains("\"Role\" LIKE '%Manager%'", claimedAdmin);
+        Assert.DoesNotContain("\"Role\" LIKE '%Staff%'", claimedAdmin);
         Assert.Equal(ConnectionState.Closed, db.Database.GetDbConnection().State);
     }
 
@@ -65,7 +65,7 @@ public sealed class AdminAccessScopeTests
 
         Assert.Contains("BranchMemberships", sql);
         Assert.Contains("AspNetUsers", sql);
-        Assert.Contains("'Staff'", sql);
+        Assert.Contains("\"Role\" LIKE '%Staff%'", sql);
         Assert.Contains("\"UserId\"", sql);
         Assert.Contains("\"BranchId\"", sql);
         // Both the appointment and membership retain explicit active predicates;

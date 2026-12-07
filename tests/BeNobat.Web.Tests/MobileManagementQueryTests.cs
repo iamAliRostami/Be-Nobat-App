@@ -46,7 +46,7 @@ public sealed class MobileManagementQueryTests
         Assert.Contains("benobat.\"AppointmentServices\"", sql);
         Assert.Contains("benobat.\"Services\"", sql);
         Assert.Contains("benobat.\"BranchMemberships\"", sql);
-        Assert.Contains("'Staff'", sql);
+        Assert.Contains("\"Role\" LIKE '%Staff%'", sql);
         Assert.True(System.Text.RegularExpressions.Regex.Matches(sql, "\"DeletedAt\" IS NULL").Count >= 3,
             "Appointment, business and current membership must remain active while archived branch labels remain readable.");
     }
@@ -78,8 +78,8 @@ public sealed class MobileManagementQueryTests
         Assert.Contains(userId.ToString(), sql);
         Assert.Contains("benobat.\"Businesses\"", sql);
         Assert.Contains("benobat.\"BranchMemberships\"", sql);
-        Assert.Contains("'Owner'", sql);
-        Assert.Contains("'Manager'", sql);
+        Assert.Contains("\"Role\" LIKE '%Owner%'", sql);
+        Assert.Contains("\"Role\" LIKE '%Manager%'", sql);
         Assert.True(System.Text.RegularExpressions.Regex.Matches(sql, "\"DeletedAt\" IS NULL").Count >= 2,
             "Archived branch access still requires an active business and a non-deleted membership.");
     }
