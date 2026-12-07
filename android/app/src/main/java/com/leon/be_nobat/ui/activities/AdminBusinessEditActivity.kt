@@ -42,6 +42,9 @@ import com.leon.be_nobat.helpers.CancellationNoticeEditor
 import com.leon.be_nobat.helpers.DeepLinkHelper
 import com.leon.be_nobat.helpers.WeeklyHoursEditor
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import java.io.ByteArrayOutputStream
 
@@ -342,20 +345,25 @@ class AdminBusinessEditActivity : BaseActivity() {
     private fun processImage(uri: Uri, onResult: (String, Bitmap) -> Unit) {
         lifecycleScope.launch {
             try {
-                contentResolver.openInputStream(uri)?.use { stream ->
-                    val bmp = BitmapFactory.decodeStream(stream) ?: return@launch
-                    val maxDim = 1024
-                    val scaled = if (bmp.width > maxDim || bmp.height > maxDim) {
-                        val ratio = bmp.width.toFloat() / bmp.height.toFloat()
-                        val (w, h) = if (ratio > 1) maxDim to (maxDim / ratio).toInt() else (maxDim * ratio).toInt() to maxDim
-                        Bitmap.createScaledBitmap(bmp, w, h, true)
-                    } else bmp
+                val result = withContext(Dispatchers.IO) {
+                    contentResolver.openInputStream(uri)?.use { stream ->
+                        val bmp = BitmapFactory.decodeStream(stream) ?: return@withContext null
+                        val maxDim = 1024
+                        val scaled = if (bmp.width > maxDim || bmp.height > maxDim) {
+                            val ratio = bmp.width.toFloat() / bmp.height.toFloat()
+                            val (w, h) = if (ratio > 1) maxDim to (maxDim / ratio).toInt() else (maxDim * ratio).toInt() to maxDim
+                            Bitmap.createScaledBitmap(bmp, w, h, true)
+                        } else bmp
 
-                    val baos = ByteArrayOutputStream()
-                    scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
-                    val base64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
-                    onResult(base64, scaled)
-                }
+                        val baos = ByteArrayOutputStream()
+                        scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
+                        val base64 = Base64.encodeToString(baos.toByteArray(), Base64.NO_WRAP)
+                        base64 to scaled
+                    }
+                } ?: return@launch
+                onResult(result.first, result.second)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 showFeedback("خطا در پردازش تصویر: ${e.message}", isError = true)
             }

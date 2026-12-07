@@ -19,6 +19,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -72,14 +79,19 @@ class HomeViewModel(
     private val _state = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = _state.asStateFlow()
 
+    private var businessesJob: Job? = null
+    private var categoriesJob: Job? = null
+    private var todaySlotsJob: Job? = null
+    private val slotsSemaphore = Semaphore(3)
+
     init {
-        loadCategories()
         refresh(initial = true)
     }
 
     fun loadCategories() {
         val useCase = getCategoriesUseCase ?: return
-        viewModelScope.launch {
+        if (categoriesJob?.isActive == true) return
+        categoriesJob = viewModelScope.launch {
             useCase.invoke().onSuccess { result ->
                 val list = result.items.filter { it.kind.equals("Business", ignoreCase = true) }
                     .sortedBy { it.sortOrder }
@@ -92,16 +104,18 @@ class HomeViewModel(
 
     fun refresh(initial: Boolean) {
         loadCategories()
-        viewModelScope.launch {
+        businessesJob?.cancel()
+        businessesJob = viewModelScope.launch {
             _state.value = _state.value.copy(loading = initial, refreshing = !initial, error = null)
             val s = _state.value
-            var favMap = s.favoriteSnapshot
-            listFavorites?.invoke()?.onSuccess { favPage ->
-                favMap = favPage.items.associate { it.id to true }
-            }
+            val favoritesRequest = async { listFavorites?.invoke() }
+            val businessesResult = listBusinesses(s.query.ifBlank { null }, s.city.ifBlank { null }, s.category.ifBlank { null }, page = 1)
+            val favMap = favoritesRequest.await()?.getOrNull()?.items
+                ?.associate { it.id to true } ?: _state.value.favoriteSnapshot
+            // Repositories may wrap cancellation in Result; do not publish obsolete responses.
+            ensureActive()
             _state.value = _state.value.copy(favoriteSnapshot = favMap)
-            listBusinesses(s.query.ifBlank { null }, s.city.ifBlank { null }, s.category.ifBlank { null }, page = 1)
-                .onSuccess { page: ApiPage<Business> ->
+            businessesResult.onSuccess { page: ApiPage<Business> ->
                     val current = _state.value
                     val filtered = applyFilterAndSort(page.items, current.sortOption, current.filterInstantOnly, favMap)
                     _state.value = _state.value.copy(
@@ -122,11 +136,12 @@ class HomeViewModel(
 
     fun loadMore() {
         val s = _state.value
-        if (s.loading || !s.hasMore) return
-        viewModelScope.launch {
+        if (businessesJob?.isActive == true || s.loading || s.refreshing || !s.hasMore) return
+        businessesJob = viewModelScope.launch {
             _state.value = s.copy(loading = true)
-            listBusinesses(s.query.ifBlank { null }, s.city.ifBlank { null }, s.category.ifBlank { null }, page = s.page + 1)
-                .onSuccess { page ->
+            val result = listBusinesses(s.query.ifBlank { null }, s.city.ifBlank { null }, s.category.ifBlank { null }, page = s.page + 1)
+            ensureActive()
+            result.onSuccess { page ->
                     val current = _state.value
                     val newRaw = current.rawItems + page.items
                     val filtered = applyFilterAndSort(newRaw, current.sortOption, current.filterInstantOnly, current.favoriteSnapshot)
@@ -139,7 +154,7 @@ class HomeViewModel(
                     )
                 }
                 .onFailure { e ->
-                    _state.value = s.copy(loading = false, error = e.message)
+                    _state.value = _state.value.copy(loading = false, error = e.message)
                 }
         }
     }
@@ -184,7 +199,8 @@ class HomeViewModel(
 
     fun loadTodaySlots(forTomorrow: Boolean = false) {
         val targetDate = if (forTomorrow) getTomorrowIso() else JalaliDateHelper.getTodayIso()
-        viewModelScope.launch {
+        todaySlotsJob?.cancel()
+        todaySlotsJob = viewModelScope.launch {
             _state.value = _state.value.copy(
                 loadingTodaySlots = true,
                 todaySlotsError = null,
@@ -198,7 +214,6 @@ class HomeViewModel(
                     businesses = pageRes.getOrNull()?.items.orEmpty()
                 }
 
-                val results = mutableListOf<TodaySlotItem>()
                 val sdfTehran = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
                     timeZone = TimeZone.getTimeZone("Asia/Tehran")
                 }
@@ -206,46 +221,54 @@ class HomeViewModel(
 
                 // Check up to top 6 businesses
                 val sampleBusinesses = businesses.take(6)
-                for (biz in sampleBusinesses) {
-                    val branches = listBranchesUseCase?.invoke(biz.id)?.getOrNull()?.items.orEmpty()
-                    val branch = branches.firstOrNull() ?: continue
-                    val services = listBranchServicesUseCase?.invoke(biz.id, branch.id)?.getOrNull()?.items.orEmpty()
-                    val selectedServices = services.take(2)
-                    for (srv in selectedServices) {
-                        val slotsResp = getSlotsUseCase?.invoke(biz.id, branch.id, srv.id, targetDate, null)?.getOrNull()
-                        val rawSlots = slotsResp?.slots.orEmpty()
-                        for (slot in rawSlots) {
-                            if (!forTomorrow && slot.startsAt <= nowTime) {
-                                continue
+                val results = sampleBusinesses.map { biz ->
+                    async {
+                        slotsSemaphore.withPermit {
+                            val businessSlots = mutableListOf<TodaySlotItem>()
+                            ensureActive()
+                            val branches = listBranchesUseCase?.invoke(biz.id)?.getOrNull()?.items.orEmpty()
+                            val branch = branches.firstOrNull() ?: return@withPermit emptyList<TodaySlotItem>()
+                            ensureActive()
+                            val services = listBranchServicesUseCase?.invoke(biz.id, branch.id)?.getOrNull()?.items.orEmpty()
+                            val selectedServices = services.take(2)
+                            for (srv in selectedServices) {
+                                ensureActive()
+                                val slotsResp = getSlotsUseCase?.invoke(biz.id, branch.id, srv.id, targetDate, null)?.getOrNull()
+                                val rawSlots = slotsResp?.slots.orEmpty()
+                                for (slot in rawSlots) {
+                                    if (!forTomorrow && slot.startsAt <= nowTime) {
+                                        continue
+                                    }
+                                    val rawTime = slot.startsAt.substringAfter("T").take(5)
+                                    val persianTime = PersianUtils.toPersianDigits(rawTime)
+                                    businessSlots.add(
+                                        TodaySlotItem(
+                                            businessId = biz.id,
+                                            businessName = biz.name,
+                                            city = biz.city,
+                                            category = biz.category,
+                                            branchId = branch.id,
+                                            branchName = branch.name,
+                                            serviceId = srv.id,
+                                            serviceName = srv.name,
+                                            serviceDurationMinutes = srv.durationMinutes,
+                                            price = srv.price,
+                                            currency = srv.currency,
+                                            resourceId = slot.resourceId,
+                                            resourceName = slot.resourceName,
+                                            startsAt = slot.startsAt,
+                                            endsAt = slot.endsAt,
+                                            timeLabel = persianTime,
+                                            requiresApproval = biz.requiresApproval,
+                                        )
+                                    )
+                                }
                             }
-                            val rawTime = slot.startsAt.substringAfter("T").take(5)
-                            val persianTime = PersianUtils.toPersianDigits(rawTime)
-                            results.add(
-                                TodaySlotItem(
-                                    businessId = biz.id,
-                                    businessName = biz.name,
-                                    city = biz.city,
-                                    category = biz.category,
-                                    branchId = branch.id,
-                                    branchName = branch.name,
-                                    serviceId = srv.id,
-                                    serviceName = srv.name,
-                                    serviceDurationMinutes = srv.durationMinutes,
-                                    price = srv.price,
-                                    currency = srv.currency,
-                                    resourceId = slot.resourceId,
-                                    resourceName = slot.resourceName,
-                                    startsAt = slot.startsAt,
-                                    endsAt = slot.endsAt,
-                                    timeLabel = persianTime,
-                                    requiresApproval = biz.requiresApproval,
-                                )
-                            )
+                            businessSlots
                         }
                     }
-                }
-
-                results.sortBy { it.startsAt }
+                }.awaitAll().flatten().sortedBy { it.startsAt }
+                ensureActive()
                 val cat = _state.value.todaySlotsCategoryFilter
                 val cty = _state.value.todaySlotsCityFilter
                 val filtered = results.filter { item ->
@@ -258,6 +281,8 @@ class HomeViewModel(
                     todaySlots = filtered,
                     todaySlotsError = null,
                 )
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _state.value = _state.value.copy(
                     loadingTodaySlots = false,

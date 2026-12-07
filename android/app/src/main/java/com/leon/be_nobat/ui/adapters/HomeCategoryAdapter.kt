@@ -5,6 +5,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.google.android.material.card.MaterialCardView
 import com.leon.be_nobat.R
@@ -17,13 +19,17 @@ data class HomeCategoryItem(
 )
 
 class HomeCategoryAdapter(
-    private var items: List<HomeCategoryItem>,
+    items: List<HomeCategoryItem>,
     private val onCategoryClick: (HomeCategoryItem) -> Unit,
-) : RecyclerView.Adapter<HomeCategoryAdapter.ViewHolder>() {
+) : ListAdapter<HomeCategoryItem, HomeCategoryAdapter.ViewHolder>(DIFF) {
 
-    fun submitList(newItems: List<HomeCategoryItem>) {
-        items = newItems
-        notifyDataSetChanged()
+    init { submitList(items) }
+
+    companion object {
+        private val DIFF = object : DiffUtil.ItemCallback<HomeCategoryItem>() {
+            override fun areItemsTheSame(old: HomeCategoryItem, new: HomeCategoryItem) = old.name == new.name
+            override fun areContentsTheSame(old: HomeCategoryItem, new: HomeCategoryItem) = old == new
+        }
     }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -32,10 +38,9 @@ class HomeCategoryAdapter(
     }
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
-        holder.bind(items[position])
+        holder.bind(getItem(position))
     }
 
-    override fun getItemCount(): Int = items.size
 
     inner class ViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
         private val card: MaterialCardView = itemView.findViewById(R.id.cardCategory)

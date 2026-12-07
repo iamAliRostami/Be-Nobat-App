@@ -8,8 +8,14 @@ import com.leon.be_nobat.di.module.networkModule
 import com.leon.be_nobat.di.module.repositoryModule
 import com.leon.be_nobat.di.module.useCaseModule
 import com.leon.be_nobat.di.module.viewModelModule
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import android.app.Activity
+import android.os.Bundle
+import android.view.ViewTreeObserver
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import org.koin.android.ext.android.get
 import org.koin.android.ext.koin.androidContext
 import org.koin.android.ext.koin.androidLogger
@@ -30,6 +36,12 @@ class App : Application(), ImageLoaderFactory {
         const val TAG = "BeNobat"
         const val API_TAG = "BeNobat.Api"
     }
+
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val startupFinished = CompletableDeferred<Unit>()
+    val isStartupReady: Boolean get() = startupFinished.isCompleted
+
+    suspend fun awaitStartup() = startupFinished.await()
 
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
@@ -74,23 +86,42 @@ class App : Application(), ImageLoaderFactory {
                 )
             )
         }
-        get<com.leon.be_nobat.notifications.AppointmentNotificationMonitor>().start(this)
-        val preferences: ThemeManager = get()
-        runBlocking {
-            val savedTheme = preferences.themeMode.first()
-            AppCompatDelegate.setDefaultNightMode(savedTheme)
-            val savedLanguage = preferences.language.first()
-            if (!savedLanguage.isNullOrBlank()) {
-                AppLocaleManager.currentLanguage = savedLanguage
+        // Gate drawing for every cold-start entry point, including notifications and restored activities.
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: Activity, state: Bundle?) {
+                if (isStartupReady) return
+                val decor = activity.window.decorView
+                decor.viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+                    override fun onPreDraw(): Boolean {
+                        if (!isStartupReady) return false
+                        if (decor.viewTreeObserver.isAlive) decor.viewTreeObserver.removeOnPreDrawListener(this)
+                        return true
+                    }
+                })
+            }
+            override fun onActivityStarted(activity: Activity) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivityStopped(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+        applicationScope.launch {
+            try {
+                val preferences: ThemeManager = get()
+                val appearance = preferences.readStartupAppearance()
+                AppLocaleManager.currentLanguage = appearance.language
+                AppCompatDelegate.setDefaultNightMode(appearance.themeMode)
                 val current = AppCompatDelegate.getApplicationLocales()
-                if (current.isEmpty || current.get(0)?.language != savedLanguage) {
+                if (current.isEmpty || current.get(0)?.language != appearance.language) {
                     AppCompatDelegate.setApplicationLocales(
-                        androidx.core.os.LocaleListCompat.forLanguageTags(savedLanguage)
+                        androidx.core.os.LocaleListCompat.forLanguageTags(appearance.language)
                     )
                 }
-            } else {
-                AppLocaleManager.currentLanguage = "fa"
+            } finally {
+                startupFinished.complete(Unit)
             }
         }
+        get<com.leon.be_nobat.notifications.AppointmentNotificationMonitor>().start(this)
     }
 }
