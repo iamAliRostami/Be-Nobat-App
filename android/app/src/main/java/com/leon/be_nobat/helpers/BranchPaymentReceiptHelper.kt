@@ -143,6 +143,7 @@ object BranchPaymentReceiptHelper {
         onSelectedUriCallbackSetter: ((Uri) -> Unit) -> Unit,
         onReceiptUploaded: (ManagementBranch) -> Unit,
         onDismiss: () -> Unit = {},
+        isPlatformAdmin: Boolean = false,
     ) {
         val dialogView = LayoutInflater.from(activity).inflate(R.layout.dialog_branch_payment_receipt, null)
         val tvSubtitle = dialogView.findViewById<TextView>(R.id.tvPaymentSubtitle)
@@ -376,8 +377,13 @@ object BranchPaymentReceiptHelper {
             dialog.dismiss()
         }
 
+        if (isPlatformAdmin) {
+            btnSelectReceiptImage.text = "انتخاب تصویر فیش (اختیاری برای مدیر کل)"
+            btnSubmitReceipt.text = "ثبت و تمدید شعبه"
+        }
+
         btnSubmitReceipt.setOnClickListener {
-            if (selectedBase64.isNullOrBlank()) {
+            if (!isPlatformAdmin && selectedBase64.isNullOrBlank()) {
                 Toast.makeText(activity, R.string.branch_receipt_image_required, Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
@@ -390,8 +396,8 @@ object BranchPaymentReceiptHelper {
             val input = ReceiptUploadInput(
                 trackingCode = tracking?.takeIf { it.isNotBlank() },
                 contentType = selectedContentType,
-                dataBase64 = selectedBase64!!,
-                imageBase64 = selectedBase64!!,
+                dataBase64 = selectedBase64.orEmpty(),
+                imageBase64 = selectedBase64.orEmpty(),
                 planType = selectedPlanType,
                 planDurationMonths = selectedDurationMonths
             )

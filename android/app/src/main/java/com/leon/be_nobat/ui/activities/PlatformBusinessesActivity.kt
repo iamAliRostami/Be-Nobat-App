@@ -45,7 +45,7 @@ class PlatformBusinessesActivity : BaseActivity() {
         adapter = BusinessesAdapter(
             onToggle = { biz -> viewModel.toggleActive(biz.id, !biz.active) },
             onEdit = { biz -> showEditBusinessDialog(biz) },
-            onDelete = { biz -> viewModel.delete(biz.id) },
+            onDelete = { biz -> showDeleteConfirmDialog(biz) },
         )
         findViewById<RecyclerView>(R.id.list).apply {
             layoutManager = LinearLayoutManager(this@PlatformBusinessesActivity)
@@ -69,6 +69,17 @@ class PlatformBusinessesActivity : BaseActivity() {
 
     private fun showEditBusinessDialog(item: ManagementBusiness) {
         startActivity(PlatformBusinessEditActivity.createIntent(this, item.id))
+    }
+
+    private fun showDeleteConfirmDialog(item: ManagementBusiness) {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("حذف دائمی کسب‌وکار")
+            .setMessage("آیا از حذف کامل کسب‌وکار «${item.name}» مطمئن هستید؟\nتمام شعب، خدمات و نوبت‌های این کسب‌وکار حذف می‌شوند، اما حساب کاربری مالک و اعضا فعال و دست‌نخورده باقی می‌ماند.")
+            .setNegativeButton(R.string.action_cancel, null)
+            .setPositiveButton("حذف دائمی") { _, _ ->
+                viewModel.delete(item.id)
+            }
+            .show()
     }
 
     override fun observeViewModel() {
@@ -107,6 +118,9 @@ class PlatformBusinessesActivity : BaseActivity() {
                 btnAction2.text = root.context.getString(R.string.action_edit)
                 btnAction1.setOnClickListener { onToggle(item) }
                 btnAction2.setOnClickListener { onEdit(item) }
+                btnAction3.isVisible = true
+                btnAction3.text = "حذف"
+                btnAction3.setOnClickListener { onDelete(item) }
                 btnQrCode.isVisible = true
                 btnQrCode.setOnClickListener {
                     com.leon.be_nobat.helpers.BusinessShareDialog.show(

@@ -53,9 +53,15 @@ class AdminCalendarActivity : BaseActivity() {
 
     private fun sendNextSms() {
         val appointment = viewModel.smsQueue.value.firstOrNull() ?: return
+        val isReschedule = viewModel.isRescheduleSms(appointment.id)
         // Acknowledge before handing off to the SMS app so recreation cannot prompt twice.
         viewModel.acknowledgeSms(appointment.id)
-        showFeedback(com.leon.be_nobat.notifications.AppointmentSms.send(this, appointment))
+        val msg = if (isReschedule) {
+            com.leon.be_nobat.notifications.AppointmentSms.sendRescheduled(this, appointment)
+        } else {
+            com.leon.be_nobat.notifications.AppointmentSms.send(this, appointment)
+        }
+        showFeedback(msg)
     }
 
     private fun skipSms() {
@@ -65,15 +71,23 @@ class AdminCalendarActivity : BaseActivity() {
     }
 
     private fun processSmsQueue() {
-        if (viewModel.smsQueue.value.isEmpty() || smsDialogShowing) return
+        val next = viewModel.smsQueue.value.firstOrNull() ?: return
+        if (smsDialogShowing) return
         if (com.leon.be_nobat.BuildConfig.DEMO_MODE ||
-            com.leon.be_nobat.notifications.AppointmentMessages.phone(viewModel.smsQueue.value.first().customerPhoneNumber) == null) {
+            com.leon.be_nobat.notifications.AppointmentMessages.phone(next.customerPhoneNumber) == null) {
             sendNextSms()
         } else {
             smsDialogShowing = true
+            val isReschedule = viewModel.isRescheduleSms(next.id)
+            val title = if (isReschedule) "پیامک اصلاح نوبت" else "پیامک وضعیت نوبت"
+            val body = if (isReschedule) {
+                "نوبت جابجا شد. برای ارسال پیامک اصلاح نوبت به مشتری، برنامهٔ پیامک گوشی باز می‌شود."
+            } else {
+                "وضعیت نوبت ذخیره شد. برای ارسال پیامک اطلاع‌رسانی به مشتری، برنامهٔ پیامک گوشی باز می‌شود."
+            }
             MaterialAlertDialogBuilder(this)
-                .setTitle("پیامک وضعیت نوبت")
-                .setMessage("وضعیت نوبت ذخیره شد. برای ارسال پیامک اطلاع‌رسانی به مشتری، برنامهٔ پیامک گوشی باز می‌شود.")
+                .setTitle(title)
+                .setMessage(body)
                 .setPositiveButton("ارسال پیامک") { _, _ ->
                     smsDialogShowing = false
                     sendNextSms()
@@ -162,6 +176,9 @@ class AdminCalendarActivity : BaseActivity() {
             onConfirm = { appt -> openConfirmRescheduleDialog(appt) },
             onComplete = { appt ->
                 viewModel.changeStatus(appt.id, "Completed")
+            },
+            onNoShow = { appt ->
+                viewModel.changeStatus(appt.id, "NoShow")
             },
             onCancel = { appt -> confirmCancel(appt) },
         )
@@ -293,6 +310,9 @@ class AdminCalendarActivity : BaseActivity() {
             digits.toIntOrNull()?.let { n -> "0912%03d%04d".format(Locale.US, 100 + n, 2000 + n) }
         } else null
 
+        val startCal = JalaliDateHelper.parseIsoToCalendar(item.startsAt)
+        val timeStr = startCal?.let { "%02d:%02d".format(Locale.US, it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE)) } ?: "10:00"
+
         val details = buildString {
             append("${getString(R.string.label_customer, item.customerName.ifBlank { getString(R.string.role_customer) })}\n")
             if (!phone.isNullOrBlank()) {
@@ -302,7 +322,7 @@ class AdminCalendarActivity : BaseActivity() {
             }
             append("${getString(R.string.label_business, "${item.businessName} - ${item.branchName}")}\n")
             if (item.serviceNames.isNotEmpty()) {
-                append("${getString(R.string.label_services, item.serviceNames.joinToString(", "))}\n")
+                append("${getString(R.string.label_services, item.serviceNames.joinToString("، "))}\n")
             }
             if (!item.resourceName.isNullOrBlank()) {
                 append("${getString(R.string.label_provider, item.resourceName)}\n")
@@ -316,41 +336,305 @@ class AdminCalendarActivity : BaseActivity() {
             }
         }
 
-        val builder = MaterialAlertDialogBuilder(this)
-            .setTitle(item.customerName.ifBlank { getString(R.string.admin_calendar) })
-            .setMessage(details)
-            .setNegativeButton(R.string.action_close, null)
+        val dialogView = layoutInflater.inflate(R.layout.dialog_admin_appointment_details, null)
+        dialogView.findViewById<TextView>(R.id.tvApptDetailTitle).text =
+            item.customerName.ifBlank { getString(R.string.admin_calendar) }
+        dialogView.findViewById<TextView>(R.id.tvApptDetailTimeBadge).text =
+            "ساعت ${PersianUtils.toPersianDigits(timeStr)}"
+        dialogView.findViewById<TextView>(R.id.tvApptDetailBody).text = details
+
+        val btnCall = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnApptCallPhone)
+        val btnAddAnother = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnApptAddAnother)
+        val btnMove = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnApptMove)
+        val btnConfirm = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnApptConfirm)
+        val btnComplete = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnApptComplete)
+        val btnNoShow = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnApptNoShow)
+        val btnCancel = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnApptCancel)
+        val btnCopyCode = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnApptCopyCode)
+        val btnClose = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnApptClose)
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .create()
 
         if (!phone.isNullOrBlank()) {
-            builder.setNeutralButton(R.string.action_call_phone) { _, _ ->
+            btnCall.isVisible = true
+            btnCall.setOnClickListener {
                 try {
-                    val dialIntent = Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone"))
-                    startActivity(dialIntent)
+                    startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$phone")))
                 } catch (_: Exception) { }
-            }
-        } else if (item.trackingCode.isNotBlank()) {
-            builder.setNeutralButton(R.string.copy_tracking_code) { _, _ ->
-                val clipboard = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
-                val clip = android.content.ClipData.newPlainText("tracking_code", item.trackingCode)
-                clipboard?.setPrimaryClip(clip)
-                com.leon.be_nobat.helpers.AppToast.show(this, getString(R.string.tracking_code_copied))
             }
         }
 
+        btnAddAnother.setOnClickListener {
+            dialog.dismiss()
+            openWalkInDialog(timeStr)
+        }
+
+        val canMove = item.status == "Pending" || item.status == "Confirmed"
+        btnMove.isVisible = canMove
+        btnMove.setOnClickListener {
+            dialog.dismiss()
+            openMoveAppointmentDialog(item)
+        }
+
+        btnCopyCode.isVisible = item.trackingCode.isNotBlank()
+        btnCopyCode.setOnClickListener {
+            val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+            val clip = android.content.ClipData.newPlainText("tracking_code", item.trackingCode)
+            clipboard?.setPrimaryClip(clip)
+            com.leon.be_nobat.helpers.AppToast.show(this, getString(R.string.tracking_code_copied))
+        }
+
+        val hasStarted = (startCal?.timeInMillis ?: Long.MAX_VALUE) <= System.currentTimeMillis()
         when (item.status) {
             "Pending" -> {
-                builder.setPositiveButton(R.string.confirm_appointment) { _, _ ->
+                btnConfirm.isVisible = true
+                btnCancel.isVisible = true
+                btnConfirm.setOnClickListener {
+                    dialog.dismiss()
                     openConfirmRescheduleDialog(item)
+                }
+                btnCancel.setOnClickListener {
+                    dialog.dismiss()
+                    viewModel.changeStatus(item.id, "Cancelled")
                 }
             }
             "Confirmed" -> {
-                builder.setPositiveButton(R.string.complete_appointment) { _, _ ->
+                btnComplete.isVisible = hasStarted
+                btnNoShow.isVisible = hasStarted
+                btnCancel.isVisible = true
+                btnComplete.setOnClickListener {
+                    dialog.dismiss()
                     viewModel.changeStatus(item.id, "Completed")
+                }
+                btnNoShow.setOnClickListener {
+                    dialog.dismiss()
+                    viewModel.changeStatus(item.id, "NoShow")
+                }
+                btnCancel.setOnClickListener {
+                    dialog.dismiss()
+                    viewModel.changeStatus(item.id, "Cancelled")
                 }
             }
         }
 
-        builder.show()
+        btnClose.setOnClickListener { dialog.dismiss() }
+        dialog.show()
+    }
+
+    private fun openMoveAppointmentDialog(item: ManagementAppointment) {
+        val dialogView = layoutInflater.inflate(R.layout.dialog_admin_move_appointment, null)
+        val tvSubtitle = dialogView.findViewById<TextView>(R.id.tvMoveSubtitle)
+        val etDate = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etMoveDate)
+        val etTime = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etMoveTime)
+        val btnPickSlot = dialogView.findViewById<com.google.android.material.button.MaterialButton>(R.id.btnMovePickSlot)
+        val layoutConflict = dialogView.findViewById<View>(R.id.layoutMoveConflict)
+        val tvConflictTitle = dialogView.findViewById<TextView>(R.id.tvMoveConflictTitle)
+        val rgMode = dialogView.findViewById<android.widget.RadioGroup>(R.id.rgMoveConflictMode)
+        val rbSwap = dialogView.findViewById<android.widget.RadioButton>(R.id.rbMoveSwap)
+        val tvSwapTarget = dialogView.findViewById<TextView>(R.id.tvMoveSwapTarget)
+        val tvError = dialogView.findViewById<TextView>(R.id.tvMoveError)
+
+        listOf(etDate, etTime).forEach { et ->
+            et.isFocusable = false
+            et.isFocusableInTouchMode = false
+            et.isClickable = true
+            et.isCursorVisible = false
+            et.keyListener = null
+        }
+
+        val startCal = JalaliDateHelper.parseIsoToCalendar(item.startsAt)
+        var selectedDateIso = startCal?.let { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(it.time) }
+            ?: viewModel.state.value.dateFilter.ifBlank { JalaliDateHelper.getTodayIso() }
+        var selectedTime = startCal?.let { "%02d:%02d".format(Locale.US, it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE)) }
+            ?: "10:00"
+
+        tvSubtitle.text = "${item.customerName.ifBlank { "مشتری" }} — ${JalaliDateHelper.formatIsoDateTime(item.startsAt)}"
+        etDate.setText(JalaliDateHelper.formatIsoToJalali(selectedDateIso))
+        etTime.setText(PersianUtils.toPersianDigits(selectedTime))
+
+        val endCal = JalaliDateHelper.parseIsoToCalendar(item.endsAt)
+        val durationMillis = ((endCal?.timeInMillis ?: 0L) - (startCal?.timeInMillis ?: 0L)).coerceAtLeast(15 * 60_000L)
+
+        var dayAppointments = emptyList<ManagementAppointment>()
+        var daySlots = emptyList<com.leon.be_nobat.ui.view_models.admin.CalendarGridSlot>()
+        var conflictingAppointments = emptyList<ManagementAppointment>()
+        var selectedSwapTarget: ManagementAppointment? = null
+
+        fun updateConflictUi() {
+            val targetIso = JalaliDateHelper.parseTimeToIso(selectedDateIso, selectedTime)
+            val targetStartMillis = JalaliDateHelper.parseIsoToCalendar(targetIso)?.timeInMillis ?: 0L
+            val targetEndMillis = targetStartMillis + durationMillis
+
+            conflictingAppointments = dayAppointments.filter { other ->
+                val oStart = JalaliDateHelper.parseIsoToCalendar(other.startsAt)?.timeInMillis ?: return@filter false
+                val oEnd = JalaliDateHelper.parseIsoToCalendar(other.endsAt)?.timeInMillis ?: (oStart + 30 * 60_000L)
+                oStart < targetEndMillis && oEnd > targetStartMillis
+            }
+
+            if (conflictingAppointments.isEmpty()) {
+                layoutConflict.isVisible = false
+                selectedSwapTarget = null
+            } else {
+                layoutConflict.isVisible = true
+                tvConflictTitle.text = "در ساعت ${PersianUtils.toPersianDigits(selectedTime)} نوبت فعال دیگری ثبت شده است:"
+                if (selectedSwapTarget == null || conflictingAppointments.none { it.id == selectedSwapTarget?.id }) {
+                    selectedSwapTarget = conflictingAppointments.first()
+                }
+                val swapTarget = selectedSwapTarget
+                if (rbSwap.isChecked && swapTarget != null) {
+                    tvSwapTarget.isVisible = true
+                    tvSwapTarget.text = if (conflictingAppointments.size > 1) {
+                        "تعویض با: ${swapTarget.customerName} (برای تغییر ضربه بزنید)"
+                    } else {
+                        "نوبت «${swapTarget.customerName}» به ساعت ${PersianUtils.toPersianDigits(timeFormatFromIso(item.startsAt))} منتقل می‌شود."
+                    }
+                } else {
+                    tvSwapTarget.isVisible = false
+                }
+            }
+        }
+
+        fun loadDayContext() {
+            lifecycleScope.launch {
+                val (appts, slots) = viewModel.getMoveDayData(
+                    branchId = item.branchId,
+                    businessId = item.businessId,
+                    resourceId = item.resourceId,
+                    dateIso = selectedDateIso,
+                    excludeAppointmentId = item.id,
+                )
+                dayAppointments = appts
+                daySlots = slots
+                updateConflictUi()
+            }
+        }
+
+        loadDayContext()
+
+        rgMode.setOnCheckedChangeListener { _, _ -> updateConflictUi() }
+        tvSwapTarget.setOnClickListener {
+            if (conflictingAppointments.size <= 1) return@setOnClickListener
+            val labels = conflictingAppointments.map {
+                "${it.customerName} (${PersianUtils.toPersianDigits(timeFormatFromIso(it.startsAt))})"
+            }.toTypedArray()
+            MaterialAlertDialogBuilder(this)
+                .setTitle("انتخاب نوبت برای تعویض")
+                .setItems(labels) { _, which ->
+                    selectedSwapTarget = conflictingAppointments[which]
+                    updateConflictUi()
+                }
+                .show()
+        }
+
+        etDate.setOnClickListener {
+            val cal = Calendar.getInstance()
+            try {
+                val parts = selectedDateIso.split("-").mapNotNull { it.toIntOrNull() }
+                if (parts.size == 3) cal.set(parts[0], parts[1] - 1, parts[2])
+            } catch (_: Exception) { }
+            android.app.DatePickerDialog(
+                this,
+                R.style.ThemeOverlay_BeNobat_DatePickerDialog,
+                { _, y, m, d ->
+                    val chosen = Calendar.getInstance().apply { set(y, m, d) }
+                    selectedDateIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(chosen.time)
+                    etDate.setText(JalaliDateHelper.formatIsoToJalali(selectedDateIso))
+                    loadDayContext()
+                },
+                cal.get(Calendar.YEAR),
+                cal.get(Calendar.MONTH),
+                cal.get(Calendar.DAY_OF_MONTH)
+            ).show()
+        }
+
+        etTime.setOnClickListener {
+            val parts = selectedTime.split(":").mapNotNull { it.toIntOrNull() }
+            val h = parts.getOrElse(0) { 10 }
+            val m = parts.getOrElse(1) { 0 }
+            android.app.TimePickerDialog(
+                this,
+                { _, hourOfDay, minute ->
+                    selectedTime = "%02d:%02d".format(Locale.US, hourOfDay, minute)
+                    etTime.setText(PersianUtils.toPersianDigits(selectedTime))
+                    updateConflictUi()
+                },
+                h, m, true
+            ).show()
+        }
+
+        btnPickSlot.setOnClickListener {
+            val builtSlots = buildDaySlots(dayAppointments, daySlots.ifEmpty { null }, selectedDateIso)
+            if (builtSlots.isEmpty()) {
+                com.leon.be_nobat.helpers.AppToast.show(this, "ساعتی برای این روز یافت نشد.")
+                return@setOnClickListener
+            }
+            val labels = builtSlots.map { slot ->
+                val t = PersianUtils.toPersianDigits(slot.time)
+                if (slot.appointments.isNotEmpty()) {
+                    "$t — پر (${slot.appointments.joinToString("، ") { it.customerName }})"
+                } else if (slot.isActive) {
+                    "$t — آزاد"
+                } else {
+                    "$t — غیرفعال"
+                }
+            }.toTypedArray()
+            MaterialAlertDialogBuilder(this)
+                .setTitle("ساعات روز ${JalaliDateHelper.formatIsoToJalali(selectedDateIso)}")
+                .setItems(labels) { _, which ->
+                    selectedTime = builtSlots[which].time
+                    etTime.setText(PersianUtils.toPersianDigits(selectedTime))
+                    updateConflictUi()
+                }
+                .show()
+        }
+
+        val dialog = MaterialAlertDialogBuilder(this)
+            .setView(dialogView)
+            .setPositiveButton("ثبت جابجایی", null)
+            .setNegativeButton(R.string.action_cancel, null)
+            .create()
+
+        dialog.setOnShowListener {
+            val btnSubmit = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
+            btnSubmit.setOnClickListener {
+                val targetStartsAtIso = JalaliDateHelper.parseTimeToIso(selectedDateIso, selectedTime)
+                val hasConflict = conflictingAppointments.isNotEmpty()
+                val swapWithId = if (hasConflict && rbSwap.isChecked) selectedSwapTarget?.id else null
+                val allowOverlap = hasConflict && !rbSwap.isChecked
+
+                btnSubmit.isEnabled = false
+                btnSubmit.text = "در حال ثبت..."
+                tvError.isVisible = false
+
+                viewModel.moveAppointment(
+                    appointmentId = item.id,
+                    targetStartsAt = targetStartsAtIso,
+                    swapWithAppointmentId = swapWithId,
+                    allowOverlap = allowOverlap,
+                ) { success, errorMsg ->
+                    if (success) {
+                        dialog.dismiss()
+                        com.leon.be_nobat.helpers.AppToast.show(
+                            this@AdminCalendarActivity,
+                            if (swapWithId != null) "زمان دو نوبت با موفقیت جابجا شد." else "نوبت با موفقیت جابجا شد."
+                        )
+                    } else {
+                        btnSubmit.isEnabled = true
+                        btnSubmit.text = "ثبت جابجایی"
+                        tvError.text = errorMsg ?: "خطا در جابجایی نوبت"
+                        tvError.isVisible = true
+                    }
+                }
+            }
+        }
+        dialog.show()
+    }
+
+    private fun timeFormatFromIso(iso: String): String {
+        val cal = JalaliDateHelper.parseIsoToCalendar(iso) ?: return ""
+        return "%02d:%02d".format(Locale.US, cal.get(Calendar.HOUR_OF_DAY), cal.get(Calendar.MINUTE))
     }
 
     override fun observeViewModel() {
@@ -520,6 +804,7 @@ class AdminCalendarActivity : BaseActivity() {
         private val onItemClick: (ManagementAppointment) -> Unit,
         private val onConfirm: (ManagementAppointment) -> Unit,
         private val onComplete: (ManagementAppointment) -> Unit,
+        private val onNoShow: (ManagementAppointment) -> Unit,
         private val onCancel: (ManagementAppointment) -> Unit,
     ) : BaseAdminAdapter<ManagementAppointment>(
         simpleDiff({ a, b -> a.id == b.id }, { a, b -> a == b })
@@ -556,7 +841,9 @@ class AdminCalendarActivity : BaseActivity() {
                 com.leon.be_nobat.helpers.StatusBadgeHelper.applyAppointmentStatus(tvStatus, item.status)
                 com.leon.be_nobat.helpers.StatusBadgeHelper.applyAppointmentStatusIndicator(viewStatusIndicator, item.status)
 
-                btnAction1.isVisible = item.status == "Pending" || item.status == "Confirmed"
+                val hasStarted = (JalaliDateHelper.parseIsoToCalendar(item.startsAt)?.timeInMillis ?: Long.MAX_VALUE) <= System.currentTimeMillis()
+                btnAction1.isVisible = item.status == "Pending" || (item.status == "Confirmed" && hasStarted)
+                btnActionNoShow.isVisible = item.status == "Confirmed" && hasStarted
                 btnAction2.isVisible = item.status == "Pending" || item.status == "Confirmed"
 
                 btnAction1.text = root.context.getString(
@@ -568,6 +855,7 @@ class AdminCalendarActivity : BaseActivity() {
                     val next = if (item.status == "Pending") onConfirm else onComplete
                     next(item)
                 }
+                btnActionNoShow.setOnClickListener { onNoShow(item) }
                 btnAction2.setOnClickListener { onCancel(item) }
             }
         }
@@ -675,6 +963,7 @@ class AdminCalendarActivity : BaseActivity() {
         val etName = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInCustomerName)
         val etPhone = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInCustomerPhone)
         val etBranch = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInBranch)
+        val layoutService = dialogView.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.layoutWalkInService)
         val etService = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInService)
         val etResource = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInResource)
         val etDate = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInDate)
@@ -682,7 +971,7 @@ class AdminCalendarActivity : BaseActivity() {
         val etNote = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInNote)
         val tvError = dialogView.findViewById<android.widget.TextView>(R.id.tvWalkInError)
 
-        listOf(etBranch, etService, etResource, etDate, etTime).forEach { et ->
+        listOf(etBranch, etResource, etDate, etTime).forEach { et ->
             et.isFocusable = false
             et.isFocusableInTouchMode = false
             et.isClickable = true
@@ -692,6 +981,13 @@ class AdminCalendarActivity : BaseActivity() {
             et.maxLines = 1
             et.ellipsize = android.text.TextUtils.TruncateAt.END
         }
+        etService.isFocusable = false
+        etService.isFocusableInTouchMode = false
+        etService.isClickable = true
+        etService.isCursorVisible = false
+        etService.keyListener = null
+        etService.maxLines = 2
+        etService.ellipsize = android.text.TextUtils.TruncateAt.END
 
         var selectedDateIso = viewModel.state.value.dateFilter.ifBlank { JalaliDateHelper.getTodayIso() }
         var selectedTime = defaultTime ?: "10:00"
@@ -704,7 +1000,7 @@ class AdminCalendarActivity : BaseActivity() {
         var resources = emptyList<com.leon.be_nobat.domain.model.ManagementResource>()
 
         var selectedBranch: com.leon.be_nobat.domain.model.ManagementBranch? = null
-        var selectedService: com.leon.be_nobat.domain.model.ManagementService? = null
+        val selectedServices = linkedSetOf<com.leon.be_nobat.domain.model.ManagementService>()
         var selectedResource: com.leon.be_nobat.domain.model.ManagementResource? = null
 
         fun updateBranch(b: com.leon.be_nobat.domain.model.ManagementBranch?) {
@@ -720,9 +1016,17 @@ class AdminCalendarActivity : BaseActivity() {
             } ?: "")
         }
 
-        fun updateService(s: com.leon.be_nobat.domain.model.ManagementService?) {
-            selectedService = s
-            etService.setText(s?.let { "${it.name} (${PersianUtils.formatPrice(it.price, it.currency)})" } ?: "")
+        fun updateServicesDisplay() {
+            if (selectedServices.isEmpty()) {
+                etService.setText("")
+                layoutService.helperText = null
+            } else {
+                etService.setText(selectedServices.joinToString("، ") { it.name })
+                val totalMinutes = selectedServices.sumOf { it.durationMinutes }
+                val totalPrice = selectedServices.sumOf { it.price }
+                val currency = selectedServices.first().currency
+                layoutService.helperText = "${PersianUtils.toPersianDigits(selectedServices.size.toString())} خدمت • ${PersianUtils.toPersianDigits(totalMinutes.toString())} دقیقه • ${PersianUtils.formatPrice(totalPrice, currency)}"
+            }
         }
 
         fun updateResource(r: com.leon.be_nobat.domain.model.ManagementResource?) {
@@ -730,18 +1034,37 @@ class AdminCalendarActivity : BaseActivity() {
             etResource.setText(r?.name ?: "بدون کارمند خاص")
         }
 
+        fun loadServicesAndResourcesForBranch(branch: com.leon.be_nobat.domain.model.ManagementBranch) {
+            services = emptyList()
+            resources = emptyList()
+            selectedServices.clear()
+            updateServicesDisplay()
+            updateResource(null)
+            lifecycleScope.launch {
+                val loadedServices = viewModel.getServices(businessId = branch.businessId, branchId = branch.id)
+                val loadedResources = viewModel.getResources(branchId = branch.id, businessId = branch.businessId)
+                if (selectedBranch?.id != branch.id) return@launch
+                services = loadedServices
+                resources = loadedResources
+                if (services.isNotEmpty()) {
+                    selectedServices.add(services.first())
+                }
+                updateServicesDisplay()
+            }
+        }
+
         updateResource(null)
 
         lifecycleScope.launch {
             branches = viewModel.getBranches()
             if (branches.isNotEmpty()) {
-                updateBranch(branches.first())
+                val currentState = viewModel.state.value
+                val initialBranch = currentState.selectedBranchId?.let { bid -> branches.firstOrNull { it.id == bid } }
+                    ?: currentState.selectedBusinessId?.let { bizId -> branches.firstOrNull { it.businessId == bizId } }
+                    ?: branches.first()
+                updateBranch(initialBranch)
+                loadServicesAndResourcesForBranch(initialBranch)
             }
-            services = viewModel.getServices()
-            if (services.isNotEmpty()) {
-                updateService(services.first())
-            }
-            resources = viewModel.getResources()
         }
 
         etBranch.setOnClickListener {
@@ -758,19 +1081,34 @@ class AdminCalendarActivity : BaseActivity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle("انتخاب شعبه")
                 .setItems(names) { _, which ->
-                    updateBranch(branches[which])
+                    val chosenBranch = branches[which]
+                    if (selectedBranch?.id != chosenBranch.id) {
+                        updateBranch(chosenBranch)
+                        loadServicesAndResourcesForBranch(chosenBranch)
+                    }
                 }
                 .show()
         }
 
         etService.setOnClickListener {
             if (services.isEmpty()) return@setOnClickListener
-            val names = services.map { "${it.name} (${PersianUtils.formatPrice(it.price, it.currency)})" }.toTypedArray()
+            val names = services.map {
+                "${it.name} (${PersianUtils.formatPrice(it.price, it.currency)} - ${PersianUtils.toPersianDigits(it.durationMinutes.toString())} دقیقه)"
+            }.toTypedArray()
+            val tempSelectedIds = selectedServices.map { it.id }.toMutableSet()
+            val checkedItems = services.map { it.id in tempSelectedIds }.toBooleanArray()
             MaterialAlertDialogBuilder(this)
-                .setTitle("انتخاب نوع خدمت")
-                .setItems(names) { _, which ->
-                    updateService(services[which])
+                .setTitle("انتخاب خدمات")
+                .setMultiChoiceItems(names, checkedItems) { _, which, isChecked ->
+                    val svcId = services[which].id
+                    if (isChecked) tempSelectedIds.add(svcId) else tempSelectedIds.remove(svcId)
                 }
+                .setPositiveButton("تأیید") { _, _ ->
+                    selectedServices.clear()
+                    selectedServices.addAll(services.filter { it.id in tempSelectedIds })
+                    updateServicesDisplay()
+                }
+                .setNegativeButton(R.string.action_cancel, null)
                 .show()
         }
 
@@ -833,9 +1171,8 @@ class AdminCalendarActivity : BaseActivity() {
             val btnSubmit = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
             btnSubmit.setOnClickListener {
                 val branch = selectedBranch
-                val service = selectedService
-                if (branch == null || service == null) {
-                    tvError.text = "شعبه و نوع خدمت الزامی هستند."
+                if (branch == null || selectedServices.isEmpty()) {
+                    tvError.text = "شعبه و حداقل یک نوع خدمت الزامی هستند."
                     tvError.isVisible = true
                     return@setOnClickListener
                 }
@@ -850,7 +1187,7 @@ class AdminCalendarActivity : BaseActivity() {
 
                 viewModel.createWalkInAppointment(
                     branchId = branch.id,
-                    serviceId = service.id,
+                    serviceIds = selectedServices.map { it.id },
                     resourceId = selectedResource?.id,
                     startsAt = startsAtIso,
                     customerName = name,

@@ -89,6 +89,8 @@ data class ManagementBusinessInput(
     val twitter: String? = null,
     val aparat: String? = null,
     val website: String? = null,
+    val planType: String? = null,
+    val planExpiresAt: String? = null,
 )
 
 @Serializable
@@ -172,9 +174,17 @@ data class ManagementAvailabilityInput(
 data class ManagementStatusInput(val status: String, val newStartsAt: String? = null)
 
 @Serializable
+data class ManagementMoveAppointmentInput(
+    val targetStartsAt: String,
+    val swapWithAppointmentId: String? = null,
+    val allowOverlap: Boolean = false,
+)
+
+@Serializable
 data class ManagementWalkInInput(
     val branchId: String,
-    val serviceId: String,
+    val serviceId: String? = null,
+    val serviceIds: List<String> = emptyList(),
     val resourceId: String? = null,
     val startsAt: String,
     val customerName: String? = null,
@@ -346,4 +356,9 @@ data class BusinessRenewInput(
 @Serializable
 data class ReviewBusinessRequestInput(
     val note: String? = null,
+)
+
+@Serializable
+data class ApproveBusinessRequestInput(
+    val planType: String? = null,
 )

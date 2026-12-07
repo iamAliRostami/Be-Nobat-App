@@ -20,10 +20,12 @@ import androidx.lifecycle.lifecycleScope
 import com.leon.be_nobat.BuildConfig
 import com.leon.be_nobat.R
 import com.leon.be_nobat.data.local.TokenManager
+import com.leon.be_nobat.domain.repository.AuthRepository
 import com.leon.be_nobat.helpers.DeepLinkHelper
 import com.leon.be_nobat.helpers.PersianUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
 
 class StartActivity : AppCompatActivity() {
@@ -34,6 +36,7 @@ class StartActivity : AppCompatActivity() {
     }
 
     private val tokenManager: TokenManager by inject()
+    private val authRepository: AuthRepository by inject()
     private var isNavigated = false
     private var resolvedTarget: Intent? = null
 
@@ -237,7 +240,10 @@ class StartActivity : AppCompatActivity() {
 
         val session = tokenManager.currentSession()
         return if (session != null) {
-            if (session.user.isStaff) {
+            val freshUser = withTimeoutOrNull(3000L) {
+                authRepository.getMe().getOrNull()
+            } ?: session.user
+            if (freshUser.isStaff) {
                 Intent(this, AdminHomeActivity::class.java)
             } else {
                 Intent(this, HomeActivity::class.java)

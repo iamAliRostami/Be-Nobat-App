@@ -89,9 +89,9 @@ class PlatformRequestsViewModel(
         _state.value = _state.value.copy(searchQuery = q)
     }
 
-    fun approve(id: String) = viewModelScope.launch {
+    fun approve(id: String, planType: String? = null) = viewModelScope.launch {
         _state.value = _state.value.copy(loading = true, error = null, message = null)
-        approveUseCase(id)
+        approveUseCase(id, planType)
             .onSuccess {
                 load()
                 _state.value = _state.value.copy(message = "approved")

@@ -277,6 +277,9 @@ class ManagementRepositoryImpl(
     override suspend fun setAppointmentStatus(id: String, input: ManagementStatusInput): Result<ManagementAppointment> =
         api.adminSetAppointmentStatus(id, encode(input))
 
+    override suspend fun moveAppointment(id: String, input: com.leon.be_nobat.domain.model.ManagementMoveAppointmentInput): Result<ManagementAppointment> =
+        api.adminMoveAppointment(id, encode(input))
+
     // ---------- reviews ----------
     override suspend fun listReviews(
         businessId: String?, branchId: String?, customerId: String?, status: String?, rating: Int?,

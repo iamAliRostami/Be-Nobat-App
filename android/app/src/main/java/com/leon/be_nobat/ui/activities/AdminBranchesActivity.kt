@@ -80,7 +80,8 @@ class AdminBranchesActivity : BaseActivity() {
                         managementRepository = managementRepository,
                         pickImageLauncher = pickReceiptLauncher,
                         onSelectedUriCallbackSetter = { callback -> onImagePickedCallback = callback },
-                        onReceiptUploaded = { viewModel.load() }
+                        onReceiptUploaded = { viewModel.load() },
+                        isPlatformAdmin = adapter.isPlatformAdmin
                     )
                 })
             },
@@ -91,7 +92,8 @@ class AdminBranchesActivity : BaseActivity() {
                     managementRepository = managementRepository,
                     pickImageLauncher = pickReceiptLauncher,
                     onSelectedUriCallbackSetter = { callback -> onImagePickedCallback = callback },
-                    onReceiptUploaded = { viewModel.load() }
+                    onReceiptUploaded = { viewModel.load() },
+                    isPlatformAdmin = adapter.isPlatformAdmin
                 )
             },
         )

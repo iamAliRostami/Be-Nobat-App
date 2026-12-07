@@ -76,8 +76,20 @@ class PlatformBusinessEditActivity : BaseActivity() {
     private lateinit var cardBusinessStatus: View
     private lateinit var switchBusinessActive: MaterialSwitch
     private lateinit var tvBusinessId: TextView
+    private lateinit var spinnerBusinessPlan: Spinner
+    private lateinit var tvPlanExpiresAtValue: TextView
+    private lateinit var btnSelectPlanExpiresAt: MaterialButton
     private lateinit var btnSave: MaterialButton
     private lateinit var btnCancel: MaterialButton
+
+    private val planOptions = listOf(
+        "Trial7Days" to "تست رایگان (۷ روز)",
+        "Monthly" to "۱ ماهه (عادی)",
+        "Quarterly" to "۳ ماهه",
+        "SemiAnnual" to "۶ ماهه",
+        "Annual" to "۱ ساله",
+    )
+    private var selectedPlanExpiresIso: String? = null
 
     private val categoryOptions = mutableListOf(
         "عمومی", "پزشکی و سلامت", "زیبایی و آرایش", "زیبایی و سلامت", "آموزش", "خدمات فنی", "ورزش", "مشاوره", "فروشگاهی", "رستوران و کافه", "سایر"
@@ -142,8 +154,24 @@ class PlatformBusinessEditActivity : BaseActivity() {
         cardBusinessStatus = findViewById(R.id.cardBusinessStatus)
         switchBusinessActive = findViewById(R.id.switchBusinessActive)
         tvBusinessId = findViewById(R.id.tvBusinessId)
+        spinnerBusinessPlan = findViewById(R.id.spinnerBusinessPlan)
+        tvPlanExpiresAtValue = findViewById(R.id.tvPlanExpiresAtValue)
+        btnSelectPlanExpiresAt = findViewById(R.id.btnSelectPlanExpiresAt)
         btnSave = findViewById(R.id.btnSave)
         btnCancel = findViewById(R.id.btnCancel)
+
+        spinnerBusinessPlan.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_item, planOptions.map { it.second }).apply {
+            setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
+        }
+        btnSelectPlanExpiresAt.setOnClickListener {
+            com.leon.be_nobat.helpers.PersianDatePickerDialog.show(
+                context = this,
+                initialIsoDate = selectedPlanExpiresIso,
+            ) { isoDate, jalaliDate ->
+                selectedPlanExpiresIso = isoDate
+                tvPlanExpiresAtValue.text = "تاریخ پایان: ${com.leon.be_nobat.helpers.PersianUtils.toPersianDigits("%04d/%02d/%02d".format(jalaliDate.year, jalaliDate.month, jalaliDate.day))}"
+            }
+        }
 
         btnSave.text = if (isEditing) getString(R.string.platform_biz_save_btn) else getString(R.string.platform_biz_create_btn)
         btnCancel.setOnClickListener { finish() }
@@ -216,6 +244,15 @@ class PlatformBusinessEditActivity : BaseActivity() {
                 cardBusinessStatus.isVisible = true
                 tvBusinessId.text = getString(R.string.platform_biz_system_id, business.id)
                 switchBusinessActive.isChecked = business.active
+
+                val planIdx = planOptions.indexOfFirst { it.first.equals(business.planType, ignoreCase = true) }
+                if (planIdx >= 0) spinnerBusinessPlan.setSelection(planIdx)
+                val rawExpires = business.planExpiresAt?.take(10)
+                if (!rawExpires.isNullOrBlank()) {
+                    selectedPlanExpiresIso = rawExpires
+                    val jalali = com.leon.be_nobat.helpers.JalaliDateHelper.formatIsoToJalali(business.planExpiresAt)
+                    tvPlanExpiresAtValue.text = "تاریخ پایان: ${com.leon.be_nobat.helpers.PersianUtils.toPersianDigits(jalali ?: rawExpires)}"
+                }
 
                 switchBusinessActive.setOnCheckedChangeListener { _, isChecked ->
                     lifecycleScope.launch {
@@ -316,6 +353,8 @@ class PlatformBusinessEditActivity : BaseActivity() {
             twitter = etTwitter.text?.toString()?.trim()?.takeIf { it.isNotBlank() },
             aparat = etAparat.text?.toString()?.trim()?.takeIf { it.isNotBlank() },
             website = etWebsite.text?.toString()?.trim()?.takeIf { it.isNotBlank() },
+            planType = planOptions.getOrNull(spinnerBusinessPlan.selectedItemPosition)?.first,
+            planExpiresAt = selectedPlanExpiresIso?.let { "${it}T23:59:59Z" },
         )
 
         btnSave.isEnabled = false

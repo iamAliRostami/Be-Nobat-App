@@ -385,6 +385,7 @@ class AdminAvailabilityViewModelTest {
         override suspend fun getAppointment(id: String): Result<ManagementAppointment> = TODO()
         override suspend fun setAppointmentStatus(id: String, input: ManagementStatusInput): Result<ManagementAppointment> = TODO()
         override suspend fun createWalkInAppointment(input: com.leon.be_nobat.domain.model.ManagementWalkInInput): Result<ManagementAppointment> = TODO()
+        override suspend fun moveAppointment(id: String, input: com.leon.be_nobat.domain.model.ManagementMoveAppointmentInput): Result<ManagementAppointment> = TODO()
 
         override suspend fun listReviews(
             businessId: String?,

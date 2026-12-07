@@ -139,12 +139,45 @@ class PlatformRequestsActivity : BaseActivity() {
             !req.userEmail.isNullOrBlank() -> req.userEmail
             else -> getString(R.string.platform_request_applicant_default)
         }
+        val plans = listOf(
+            "Trial7Days" to "تست رایگان (۷ روز)",
+            "Monthly" to "۱ ماهه (عادی)",
+            "Quarterly" to "۳ ماهه",
+            "SemiAnnual" to "۶ ماهه",
+            "Annual" to "۱ ساله",
+        )
+        val dp = resources.displayMetrics.density
+        val padH = (20 * dp).toInt()
+        val padV = (10 * dp).toInt()
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(padH, padV, padH, 0)
+        }
+        val tvMsg = android.widget.TextView(this).apply {
+            text = getString(R.string.platform_request_confirm_approve, req.businessName, applicantDisplay) +
+                "\n\nدر صورت نیاز می‌توانید پلن نهایی اشتراک را تغییر دهید:"
+            textSize = 13.5f
+        }
+        val spinner = android.widget.Spinner(this).apply {
+            adapter = android.widget.ArrayAdapter(
+                this@PlatformRequestsActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                plans.map { it.second }
+            )
+            val idx = plans.indexOfFirst { it.first.equals(req.planType, ignoreCase = true) }
+            if (idx >= 0) setSelection(idx)
+        }
+        container.addView(tvMsg)
+        container.addView(spinner)
+
         MaterialAlertDialogBuilder(this)
             .setTitle(R.string.platform_request_approve)
-            .setMessage(getString(R.string.platform_request_confirm_approve, req.businessName, applicantDisplay))
+            .setView(container)
             .setNegativeButton(R.string.action_cancel, null)
-            .setPositiveButton(R.string.platform_request_approve)
-            { _, _ -> viewModel.approve(req.id) }
+            .setPositiveButton(R.string.platform_request_approve) { _, _ ->
+                val selectedPlan = plans.getOrNull(spinner.selectedItemPosition)?.first ?: req.planType
+                viewModel.approve(req.id, selectedPlan)
+            }
             .show()
     }
 

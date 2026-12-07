@@ -738,8 +738,9 @@ class AdminBusinessEditActivity : BaseActivity() {
             val etTracking = TextInputEditText(this@AdminBusinessEditActivity)
             tilTracking.addView(etTracking)
 
+            val isPlatform = isPlatformAdmin()
             val btnPickReceipt = MaterialButton(this@AdminBusinessEditActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = "انتخاب تصویر فیش واریزی *"
+                text = if (isPlatform) "انتخاب تصویر فیش واریزی (اختیاری برای مدیر کل)" else "انتخاب تصویر فیش واریزی *"
                 layoutParams = android.widget.LinearLayout.LayoutParams(
                     android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
                     android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -788,9 +789,9 @@ class AdminBusinessEditActivity : BaseActivity() {
             com.google.android.material.dialog.MaterialAlertDialogBuilder(this@AdminBusinessEditActivity)
                 .setTitle("تمدید یا ارتقای پلن")
                 .setView(root)
-                .setPositiveButton("ارسال درخواست") { _, _ ->
+                .setPositiveButton(if (isPlatform) "تمدید فوری" else "ارسال درخواست") { _, _ ->
                     val b64 = receiptBase64
-                    if (b64.isNullOrBlank()) {
+                    if (!isPlatform && b64.isNullOrBlank()) {
                         showFeedback("لطفاً تصویر فیش واریزی را انتخاب کنید.", isError = true)
                         return@setPositiveButton
                     }
@@ -803,10 +804,13 @@ class AdminBusinessEditActivity : BaseActivity() {
                                 planDurationMonths = months,
                                 trackingCode = etTracking.text?.toString()?.trim(),
                                 contentType = "image/jpeg",
-                                dataBase64 = b64,
+                                dataBase64 = b64.orEmpty(),
                             ),
                         ).onSuccess {
-                            showFeedback("درخواست تمدید پلن با موفقیت ثبت شد.")
+                            showFeedback(if (isPlatform) "اشتراک کسب‌وکار با موفقیت تمدید شد." else "درخواست تمدید پلن با موفقیت ثبت شد.")
+                            if (isPlatform) {
+                                loadBusinessDetails(business.id)
+                            }
                         }.onFailure {
                             showFeedback(it.message ?: "خطا در ثبت درخواست تمدید", isError = true)
                         }
