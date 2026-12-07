@@ -476,7 +476,7 @@
                                 <select @bind="MoveSwapTargetId">
                                     @foreach (var c in MoveConflictingAppointments)
                                     {
-                                        <option value="@c.Id">@CustomerName(c) (@BranchClock.FormatTime(c.StartsAt, c.Branch.TimeZoneId, UiLocale.Language))</option>
+                                        <option value="@c.Id">@CustomerName(c) (@BranchClock.FormatTime(c.StartsAt, c.TimeZoneId, UiLocale.Language))</option>
                                     }
                                 </select>
                             }
@@ -523,9 +523,9 @@
     private Appointment? MovingAppointment;
     private DateOnly MoveTargetDate = BranchClock.Today(null);
     private TimeOnly MoveTargetTime = new(10, 0);
-    private List<Appointment> MoveDayAppointments = [];
+    private List<MoveCalendarRow> MoveDayAppointments = [];
     private List<AvailabilityResolver.CalendarGridSlot> MoveDaySlots = [];
-    private List<Appointment> MoveConflictingAppointments = [];
+    private List<MoveCalendarRow> MoveConflictingAppointments = [];
     private string MoveConflictMode = "swap";
     private Guid MoveSwapTargetId;
     private string? MoveError;
@@ -559,18 +559,17 @@
             var (dayStart, dayEnd) = BranchClock.DayWindow(MoveTargetDate, branch.TimeZoneId);
 
             MoveDayAppointments = await db.Appointments.AsNoTracking()
-                .Include(a => a.Customer)
-                .Include(a => a.Branch)
                 .Where(a => a.Id != MovingAppointment.Id &&
                             a.DeletedAt == null &&
                             a.BranchId == branch.Id &&
                             (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed) &&
                             a.StartsAt >= dayStart && a.StartsAt < dayEnd)
                 .OrderBy(a => a.StartsAt)
+                .Select(MoveCalendarRow.Projection)
                 .ToListAsync(Lifetime.Token);
 
             var rules = await db.AvailabilityRules.AsNoTracking()
-                .Where(r => r.DeletedAt == null && r.BusinessId == branch.BusinessId && (r.BranchId == null || r.BranchId == branch.Id))
+                .Where(r => (r.EffectiveDate == null || r.EffectiveDate == MoveTargetDate) && r.DeletedAt == null && r.BusinessId == branch.BusinessId && (r.BranchId == null || r.BranchId == branch.Id))
                 .ToListAsync(Lifetime.Token);
 
             var resourceIds = MovingAppointment.ResourceId is Guid rid
@@ -595,7 +594,7 @@
         }
     }
 
-    private List<Appointment> GetMoveAppointmentsForSlot(TimeOnly slot)
+    private List<MoveCalendarRow> GetMoveAppointmentsForSlot(TimeOnly slot)
     {
         if (MovingAppointment is null) return [];
         var tz = MovingAppointment.Branch.TimeZoneId;
@@ -836,7 +835,7 @@
                 return;
             }
             var rules = await db.AvailabilityRules.AsNoTracking()
-                .Where(r => r.DeletedAt == null && r.BusinessId == branch.BusinessId && (r.BranchId == null || r.BranchId == branch.Id))
+                .Where(r => (r.EffectiveDate == null || r.EffectiveDate == WalkInDate) && r.DeletedAt == null && r.BusinessId == branch.BusinessId && (r.BranchId == null || r.BranchId == branch.Id))
                 .ToListAsync(Lifetime.Token);
             var resourceIds = WalkIn.ResourceId is Guid rid
                 ? [rid]
@@ -1191,7 +1190,9 @@
                 var rules = scopedBusinessIds.Count == 0
                     ? []
                     : await db.AvailabilityRules.AsNoTracking()
-                        .Where(r => r.DeletedAt == null && scopedBusinessIds.Contains(r.BusinessId))
+                        .Where(r => r.DeletedAt == null && scopedBusinessIds.Contains(r.BusinessId)
+                            && (r.EffectiveDate == null || r.EffectiveDate == SelectedDate)
+                            && (r.BranchId == null || scopedBranchIds.Contains(r.BranchId.Value)))
                         .ToListAsync(token);
                 var resources = scopedBranchIds.Count == 0
                     ? []
@@ -1284,6 +1285,9 @@
         : EntityUrl("/admin/branches", "branchId", resource.BranchId);
 
     private string BusinessUrl(Business business) => EntityUrl(IsPlatformAdmin ? "/platform" : "/businesses", "businessId", business.Id);
+
+    private static string CustomerName(MoveCalendarRow appointment) =>
+        string.IsNullOrWhiteSpace(appointment.DisplayName) ? appointment.Email ?? "مشتری" : appointment.DisplayName;
 
     private static string CustomerName(Appointment appointment) =>
         string.IsNullOrWhiteSpace(appointment.Customer.DisplayName) ? appointment.Customer.Email ?? "مشتری" : appointment.Customer.DisplayName;
