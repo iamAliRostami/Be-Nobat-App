@@ -122,6 +122,10 @@ else
                             </div>
                             <small>☎ اطلاعات تماس: @req.ContactInfo</small>
                             <small>⏱ زمان ثبت: @FormatDateTime(req.CreatedAt)</small>
+                            @if (req.User is null && req.Status == PasswordResetRequestStatus.Pending)
+                            {
+                                <small style="color:#b91c1c;">⚠ حساب کاربری با این مشخصات در سامانه یافت نشد.</small>
+                            }
                             @if (req.ResolvedAt.HasValue)
                             {
                                 <small>✓ زمان بررسی: @FormatDateTime(req.ResolvedAt.Value) @(!string.IsNullOrEmpty(req.AdminNote) ? $"— {req.AdminNote}" : "")</small>
@@ -131,9 +135,12 @@ else
                         <div class="access-actions" style="margin-right:auto;">
                             @if (req.Status == PasswordResetRequestStatus.Pending)
                             {
-                                <button type="button" class="action-primary" @onclick="() => ResolveRequest(req)" disabled="@Saving">
-                                    تأیید و صدور رمز موقت
-                                </button>
+                                @if (req.User is not null)
+                                {
+                                    <button type="button" class="action-primary" @onclick="() => ResolveRequest(req)" disabled="@Saving">
+                                        تأیید و صدور رمز موقت
+                                    </button>
+                                }
                                 <button type="button" class="action-danger" @onclick="() => RejectRequest(req)" disabled="@Saving">
                                     رد درخواست
                                 </button>

@@ -130,6 +130,9 @@ public static class ManagementEndpoints
         platform.MapPut("/users/{id:guid}/roles", SetUserRoles);
         platform.MapPut("/users/{id:guid}/active", SetUserActive);
         platform.MapPost("/users/{id:guid}/reset-password", ResetUserPassword);
+        platform.MapGet("/password-resets", ListPasswordResetRequests);
+        platform.MapPost("/password-resets/{id:guid}/resolve", ResolvePasswordResetRequest);
+        platform.MapPost("/password-resets/{id:guid}/reject", RejectPasswordResetRequest);
         platform.MapGet("/pricing", GetPlatformSettings);
         platform.MapPost("/pricing", UpdatePlatformSettings);
         platform.MapPut("/pricing", UpdatePlatformSettings);
@@ -1430,7 +1433,7 @@ public static class ManagementEndpoints
             a.Status.ToString(), a.FinalPrice, a.Currency, a.CustomerNote, a.Branch.Name, a.Service.Name, a.Resource == null ? null : a.Resource.Name,
             a.Customer.DisplayName, a.Customer.Email, a.Customer.PhoneNumber, a.Branch.Business.Name, a.Branch.TimeZoneId,
             a.Services.Where(s => s.DeletedAt == null).OrderBy(s => s.Id).Select(s => s.Service.Name).ToArray(), a.TrackingCode,
-            a.DepositRequired, a.DepositPercentage, a.DepositAmount, a.DepositTrackingCode, a.DepositPaidAt, a.DepositReceiptData != null));
+            a.DepositRequired, a.DepositPercentage, a.DepositAmount, a.DepositTrackingCode, a.DepositPaidAt, a.DepositReceiptData != null, a.CancelledBy));
 
     private static async Task<IResult> ListAppointments(ApiScope scope, CancellationToken ct, Guid? businessId = null, Guid? branchId = null, Guid? resourceId = null,
         Guid? customerId = null, DateTimeOffset? from = null, DateTimeOffset? to = null, DateOnly? date = null, string? status = null, int page = 1, int pageSize = 25)
@@ -1513,6 +1516,14 @@ public static class ManagementEndpoints
         else
         {
             item.Status = status;
+            if (status == AppointmentStatus.Cancelled)
+            {
+                var actorName = await db.Users.AsNoTracking()
+                    .Where(u => u.Id == scope.UserId)
+                    .Select(u => u.DisplayName)
+                    .FirstOrDefaultAsync(ct);
+                item.CancelledBy = string.IsNullOrWhiteSpace(actorName) ? "مدیریت" : actorName;
+            }
             item.UpdatedAt = now;
             await db.SaveChangesAsync(ct);
         }
@@ -1597,10 +1608,21 @@ public static class ManagementEndpoints
             await userManager.AddToRoleAsync(customer, AppRoles.Customer);
         }
 
-        var totalDurationMinutes = orderedServices.Sum(s => s.DurationMinutes);
+        var totalDurationMinutes = Math.Max(1, orderedServices.Sum(s => s.DurationMinutes));
         var totalPrice = orderedServices.Sum(s => s.Price);
         var start = input.StartsAt.ToUniversalTime();
         var end = start.AddMinutes(totalDurationMinutes);
+
+        if (input.ResourceId is Guid resId)
+        {
+            var hasOverlap = await db.Appointments.AnyAsync(a =>
+                a.DeletedAt == null &&
+                a.Status != AppointmentStatus.Cancelled &&
+                a.ResourceId == resId &&
+                a.StartsAt < end && a.EndsAt > start, ct);
+            if (hasOverlap)
+                return Conflict("این ارائه‌دهنده در بازه زمانی انتخاب‌شده نوبت فعال دیگری دارد.");
+        }
 
         var appointment = new Appointment
         {
@@ -1629,7 +1651,14 @@ public static class ManagementEndpoints
         }
 
         db.Appointments.Add(appointment);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (ex.InnerException is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.ExclusionViolation })
+        {
+            return Conflict("این ارائه‌دهنده در بازه زمانی انتخاب‌شده نوبت فعال دیگری دارد.");
+        }
 
         return await GetAppointment(appointment.Id, scope, ct);
     }
@@ -1973,14 +2002,140 @@ public static class ManagementEndpoints
         }, ct);
     }
 
-    private static async Task<IResult> ResetUserPassword(Guid id, UserManager<AppUser> users)
+    private static async Task<IResult> ResetUserPassword(Guid id, AppDbContext db, UserManager<AppUser> users, CancellationToken ct)
     {
         var user = await users.FindByIdAsync(id.ToString());
         if (user is null) return Missing();
         var password = TemporaryPassword(); var token = await users.GeneratePasswordResetTokenAsync(user);
         var result = await users.ResetPasswordAsync(user, token, password);
         if (!result.Succeeded) return IdentityError(result);
+
+        var pendingRequests = await db.PasswordResetRequests
+            .Where(r => r.Status == PasswordResetRequestStatus.Pending &&
+                        (r.UserId == user.Id || r.Identifier == user.PhoneNumber || r.Identifier == user.Email || r.Identifier == user.UserName))
+            .ToListAsync(ct);
+        foreach (var pr in pendingRequests)
+        {
+            pr.Status = PasswordResetRequestStatus.Resolved;
+            pr.ResolvedAt = DateTimeOffset.UtcNow;
+            pr.AdminNote = "ریست رمز موقت توسط مدیر سامانه انجام شد.";
+        }
+        if (pendingRequests.Count > 0) await db.SaveChangesAsync(ct);
+
         return Results.Ok(new { userId = user.Id, temporaryPassword = password });
+    }
+
+    private static PasswordResetRequestDto ToPasswordResetDto(PasswordResetRequest r, AppUser? user) => new(
+        r.Id,
+        r.UserId,
+        user?.DisplayName,
+        user?.Email,
+        user?.PhoneNumber,
+        r.Identifier,
+        r.ContactInfo,
+        r.Status.ToString(),
+        r.CreatedAt,
+        r.ResolvedAt,
+        r.AdminNote);
+
+    private static async Task<IResult> ListPasswordResetRequests(AppDbContext db, CancellationToken ct, string? status = null, string? q = null, int page = 1, int pageSize = 50)
+    {
+        var query = db.PasswordResetRequests.AsNoTracking().Include(r => r.User).AsQueryable();
+        if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<PasswordResetRequestStatus>(status, true, out var st))
+            query = query.Where(r => r.Status == st);
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            query = query.Where(r =>
+                r.Identifier.Contains(term) ||
+                (r.ContactInfo != null && r.ContactInfo.Contains(term)) ||
+                (r.User != null && (
+                    r.User.DisplayName.Contains(term) ||
+                    (r.User.Email != null && r.User.Email.Contains(term)) ||
+                    (r.User.PhoneNumber != null && r.User.PhoneNumber.Contains(term)))));
+        }
+
+        var (p, size) = ApiResults.Pagination(page, pageSize);
+        var total = await query.CountAsync(ct);
+        var items = await query
+            .OrderByDescending(r => r.CreatedAt)
+            .Skip((p - 1) * size)
+            .Take(size)
+            .Select(r => new PasswordResetRequestDto(
+                r.Id,
+                r.UserId,
+                r.User != null ? r.User.DisplayName : null,
+                r.User != null ? r.User.Email : null,
+                r.User != null ? r.User.PhoneNumber : null,
+                r.Identifier,
+                r.ContactInfo,
+                r.Status.ToString(),
+                r.CreatedAt,
+                r.ResolvedAt,
+                r.AdminNote))
+            .ToListAsync(ct);
+
+        return Results.Ok(new ApiPage<PasswordResetRequestDto>(items, p, size, total));
+    }
+
+    private static async Task<IResult> ResolvePasswordResetRequest(Guid id, AppDbContext db, UserManager<AppUser> users, CancellationToken ct)
+    {
+        var req = await db.PasswordResetRequests.Include(r => r.User).SingleOrDefaultAsync(r => r.Id == id, ct);
+        if (req is null) return Missing();
+        if (req.Status != PasswordResetRequestStatus.Pending)
+            return Conflict("این درخواست قبلاً تعیین وضعیت شده است.");
+
+        AppUser? user = null;
+        if (req.UserId.HasValue)
+            user = await users.FindByIdAsync(req.UserId.Value.ToString());
+
+        if (user is null && !string.IsNullOrWhiteSpace(req.Identifier))
+        {
+            var identifier = req.Identifier.Trim();
+            if (UserInputValidation.TryNormalizeIranianMobile(identifier, out var phone))
+                user = await users.Users.FirstOrDefaultAsync(u => u.PhoneNumber == phone || u.UserName == phone, ct);
+            else if (new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(identifier))
+                user = await users.FindByEmailAsync(identifier)
+                    ?? await users.Users.FirstOrDefaultAsync(u => u.UserName == identifier, ct);
+            else
+                user = await users.FindByNameAsync(identifier);
+        }
+
+        if (user is null)
+            return ApiResults.Error("user_not_found", "کاربر متناظر با این درخواست پیدا نشد. می‌توانید درخواست را رد کنید.", StatusCodes.Status404NotFound);
+
+        var password = TemporaryPassword();
+        var token = await users.GeneratePasswordResetTokenAsync(user);
+        var result = await users.ResetPasswordAsync(user, token, password);
+        if (!result.Succeeded) return IdentityError(result);
+
+        req.Status = PasswordResetRequestStatus.Resolved;
+        req.ResolvedAt = DateTimeOffset.UtcNow;
+        req.AdminNote = "رمز موقت توسط مدیر سامانه صادر شد.";
+        req.UserId = user.Id;
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(new
+        {
+            request = ToPasswordResetDto(req, user),
+            userId = user.Id,
+            temporaryPassword = password,
+        });
+    }
+
+    private static async Task<IResult> RejectPasswordResetRequest(Guid id, AppDbContext db, CancellationToken ct)
+    {
+        var req = await db.PasswordResetRequests.Include(r => r.User).SingleOrDefaultAsync(r => r.Id == id, ct);
+        if (req is null) return Missing();
+        if (req.Status != PasswordResetRequestStatus.Pending)
+            return Conflict("این درخواست قبلاً تعیین وضعیت شده است.");
+
+        req.Status = PasswordResetRequestStatus.Rejected;
+        req.ResolvedAt = DateTimeOffset.UtcNow;
+        req.AdminNote = "درخواست توسط مدیر سامانه رد شد.";
+        await db.SaveChangesAsync(ct);
+
+        return Results.Ok(ToPasswordResetDto(req, req.User));
     }
 
     private static async Task<IResult> GetPlatformPricing(AppDbContext db, CancellationToken ct)
@@ -3156,7 +3311,7 @@ public sealed record ManagementContextMembership(Guid BranchId, Guid BusinessId,
 public sealed record ManagementAvailabilityInput(Guid BusinessId, DateOnly EffectiveDate, TimeOnly StartsAt, TimeOnly EndsAt, Guid? BranchId = null, Guid? ResourceId = null, bool IsAvailable = true);
 public sealed record ManagementAvailabilityDto(Guid Id, Guid BusinessId, Guid? BranchId, Guid? ResourceId, DateOnly? EffectiveDate, string DayOfWeek, TimeOnly StartsAt, TimeOnly EndsAt, bool IsAvailable, string? BusinessName = null, string? BranchName = null, string? ResourceName = null);
 public sealed record ManagementStatusInput(string Status, DateTimeOffset? NewStartsAt = null);
-public sealed record ManagementAppointmentDto(Guid Id, Guid BranchId, Guid BusinessId, Guid ServiceId, Guid? ResourceId, Guid CustomerId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Status, decimal FinalPrice, string Currency, string CustomerNote, string BranchName, string ServiceName, string? ResourceName, string CustomerName, string? CustomerEmail, string? CustomerPhoneNumber, string BusinessName, string TimeZoneId, string[] ServiceNames, string TrackingCode, bool DepositRequired = false, int DepositPercentage = 0, decimal DepositAmount = 0, string? DepositTrackingCode = null, DateTimeOffset? DepositPaidAt = null, bool HasDepositReceipt = false)
+public sealed record ManagementAppointmentDto(Guid Id, Guid BranchId, Guid BusinessId, Guid ServiceId, Guid? ResourceId, Guid CustomerId, DateTimeOffset StartsAt, DateTimeOffset EndsAt, string Status, decimal FinalPrice, string Currency, string CustomerNote, string BranchName, string ServiceName, string? ResourceName, string CustomerName, string? CustomerEmail, string? CustomerPhoneNumber, string BusinessName, string TimeZoneId, string[] ServiceNames, string TrackingCode, bool DepositRequired = false, int DepositPercentage = 0, decimal DepositAmount = 0, string? DepositTrackingCode = null, DateTimeOffset? DepositPaidAt = null, bool HasDepositReceipt = false, string? CancelledBy = null)
 {
     public string[] ServiceNames { get; init; } = ServiceNames.Length == 0 ? [ServiceName] : ServiceNames;
 }
@@ -3303,3 +3458,4 @@ public sealed record MoveAppointmentInput(DateTimeOffset TargetStartsAt, Guid? S
 public sealed record AppReleaseDto(Guid Id, string VersionName, int VersionCode, string ReleaseNotes, bool IsForceUpdate, bool IsActive, string? ApkFileName, long? ApkFileSize, string? ExternalDownloadUrl, string? BazaarPackageName, DateTimeOffset CreatedAt, bool HasApkFile);
 public sealed record AppReleaseCreateInput(string VersionName, int VersionCode, string ReleaseNotes = "", bool IsForceUpdate = false, bool IsActive = true, string? ExternalDownloadUrl = null, string? BazaarPackageName = "com.leon.be_nobat", string? ApkFileName = null, string? ApkBase64 = null);
 public sealed record AppReleaseUpdateInput(string VersionName, int VersionCode, string ReleaseNotes = "", bool IsForceUpdate = false, bool IsActive = true, string? ExternalDownloadUrl = null, string? BazaarPackageName = "com.leon.be_nobat", string? ApkFileName = null, string? ApkBase64 = null);
+public sealed record PasswordResetRequestDto(Guid Id, Guid? UserId, string? UserDisplayName, string? UserEmail, string? UserPhoneNumber, string Identifier, string? ContactInfo, string Status, DateTimeOffset CreatedAt, DateTimeOffset? ResolvedAt, string? AdminNote);

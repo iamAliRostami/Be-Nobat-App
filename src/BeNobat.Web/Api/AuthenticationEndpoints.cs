@@ -62,16 +62,19 @@ public static class AuthenticationEndpoints
                 user = await users.FindByNameAsync(raw);
             }
 
-            var request = new PasswordResetRequest
+            if (user is not null)
             {
-                UserId = user?.Id,
-                Identifier = raw,
-                ContactInfo = contactInfo,
-                Status = PasswordResetRequestStatus.Pending,
-                CreatedAt = DateTimeOffset.UtcNow,
-            };
-            db.PasswordResetRequests.Add(request);
-            await db.SaveChangesAsync(ct);
+                var request = new PasswordResetRequest
+                {
+                    UserId = user.Id,
+                    Identifier = raw,
+                    ContactInfo = contactInfo,
+                    Status = PasswordResetRequestStatus.Pending,
+                    CreatedAt = DateTimeOffset.UtcNow,
+                };
+                db.PasswordResetRequests.Add(request);
+                await db.SaveChangesAsync(ct);
+            }
 
             return Results.Ok(new { message = "درخواست بازنشانی رمز عبور با موفقیت ثبت شد و توسط مدیر سامانه بررسی خواهد شد." });
         }).AllowAnonymous().RequireRateLimiting("mobile-auth");

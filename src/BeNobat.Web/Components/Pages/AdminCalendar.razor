@@ -67,22 +67,24 @@
                     @foreach (var slot in daySlots)
                     {
                         var slotAppts = GetAppointmentsForSlot(slot.Time);
-                        var hasAppt = slotAppts.Count > 0;
-                        var primaryAppt = slotAppts.FirstOrDefault();
+                        var activeSlotAppts = slotAppts.Where(a => a.Status != AppointmentStatus.Cancelled).ToList();
+                        var cancelledSlotAppts = slotAppts.Where(a => a.Status == AppointmentStatus.Cancelled).ToList();
+                        var hasAppt = activeSlotAppts.Count > 0;
+                        var primaryAppt = activeSlotAppts.FirstOrDefault();
                         var isUnbookable = !hasAppt && slot.IsActive && !BookingPolicy.IsBookable(BranchClock.FromLocal(SelectedDate, slot.Time, Zone), nowUtc);
                         var isInactive = !hasAppt && (!slot.IsActive || isUnbookable);
                         <button type="button"
                                 class="calendar-slot-btn @(hasAppt ? $"slot-has-booking {StatusCssClass(primaryAppt!.Status)}" : isUnbookable ? "slot-unbookable" : isInactive ? "slot-inactive" : "slot-free")"
                                 disabled="@isInactive"
                                 aria-disabled="@(isInactive ? "true" : "false")"
-                                title="@(isUnbookable ? "این زمان قابل رزرو نیست" : !slot.IsActive && !hasAppt ? "این زمان خارج از ساعات کاری است" : null)"
+                                title="@(isUnbookable ? "این زمان قابل رزرو نیست" : !slot.IsActive && !hasAppt ? "این زمان خارج از ساعات کاری است" : cancelledSlotAppts.Count > 0 && !hasAppt ? $"خالی — لغو شده توسط {CancelledByLabel(cancelledSlotAppts[0])}" : null)"
                                 @onclick="() => OnSlotClicked(slot.Time, slotAppts)">
                             <div class="slot-time">@LocalizedDate.LocalizeDigits(slot.Time.ToString("HH:mm"), UiLocale.Language)</div>
                             @if (hasAppt)
                             {
                                 <div class="slot-badge-container">
                                     <span class="slot-status-badge @StatusCssClass(primaryAppt!.Status)">
-                                        @(slotAppts.Count > 1 ? $"{LocalizedDate.FormatNumber(slotAppts.Count, UiLocale.Language)} نوبت رزرو" : StatusLabel(primaryAppt!.Status))
+                                        @(activeSlotAppts.Count > 1 ? $"{LocalizedDate.FormatNumber(activeSlotAppts.Count, UiLocale.Language)} نوبت رزرو" : StatusLabel(primaryAppt!.Status))
                                     </span>
                                 </div>
                             }
@@ -96,6 +98,12 @@
                             {
                                 <div class="slot-badge-container">
                                     <span class="slot-inactive-badge">غیرفعال</span>
+                                </div>
+                            }
+                            else if (cancelledSlotAppts.Count > 0)
+                            {
+                                <div class="slot-badge-container">
+                                    <span class="slot-empty-label">خالی (لغوشده)</span>
                                 </div>
                             }
                             else
@@ -152,6 +160,7 @@
                         </small>
                         @if (appointment.OverrunMinutes > 0) { <small class="appointment-hint changed">◔ خدمت حدود @appointment.OverrunMinutes دقیقه از بازه‌ی رزروشده بلندتر است (با فاصله‌ی بین نوبت‌ها جبران می‌شود).</small> }
                         @if (appointment.RequestedStartsAt is DateTimeOffset requestedStart) { <small class="appointment-hint changed">زمان درخواستی مشتری: @BranchClock.FormatDateTime(requestedStart, appointment.Branch.TimeZoneId, UiLocale.Language)</small> }
+                        @if (appointment.Status == AppointmentStatus.Cancelled) { <small class="appointment-hint changed">لغو شده توسط: <b data-i18n-skip>@CancelledByLabel(appointment)</b> — این بازه زمانی اکنون خالی است.</small> }
                         @if (!string.IsNullOrWhiteSpace(appointment.CustomerNote)) { <small><span>توضیح مشتری:</span> <span data-i18n-skip>@appointment.CustomerNote</span></small> }
                     </div>
                     <em class="status @StatusCssClass(appointment.Status)">@StatusLabel(appointment.Status)</em>
@@ -184,7 +193,7 @@
 {
     <div class="modal-backdrop" @onclick="CloseSlotDetails">
         <section class="form-modal slot-details-dialog" role="dialog" aria-modal="true" @onclick:stopPropagation>
-            @if (SelectedSlotDetails.Appointments.Count == 0)
+            @if (SelectedSlotDetails.Appointments.Count == 0 || SelectedSlotDetails.Appointments.All(a => a.Status == AppointmentStatus.Cancelled))
             {
                 <header class="modal-header">
                     <div class="modal-title-group">
@@ -194,7 +203,27 @@
                     <button type="button" class="close-button" aria-label="بستن پنجره" title="بستن" @onclick="CloseSlotDetails">×</button>
                 </header>
                 <div class="modal-body">
-                    <p class="empty-state" style="margin: 24px 0; text-align: center;">در این ساعت هیچ نوبتی ثبت نشده است (ساعت آزاد).</p>
+                    @if (SelectedSlotDetails.Appointments.Count == 0)
+                    {
+                        <p class="empty-state" style="margin: 24px 0; text-align: center;">در این ساعت هیچ نوبتی ثبت نشده است (ساعت آزاد).</p>
+                    }
+                    else
+                    {
+                        <p class="empty-state" style="margin: 12px 0; text-align: center;">این ساعت هم‌اکنون خالی و قابل رزرو است.</p>
+                        @foreach (var cancelledAppt in SelectedSlotDetails.Appointments)
+                        {
+                            <div class="appointment-details-card" style="margin-bottom: 10px;">
+                                <div class="info-row">
+                                    <span class="info-label">نوبت قبلی:</span>
+                                    <span class="info-value" data-i18n-skip>@CustomerName(cancelledAppt)</span>
+                                </div>
+                                <div class="info-row">
+                                    <span class="info-label">لغو شده توسط:</span>
+                                    <span class="info-value" data-i18n-skip>@CancelledByLabel(cancelledAppt)</span>
+                                </div>
+                            </div>
+                        }
+                    }
                 </div>
                 <footer class="modal-footer">
                     <button type="button" class="primary-button" @onclick="async () => { var s = SelectedSlotDetails.Slot; CloseSlotDetails(); await OpenWalkInDialog(s); }">＋ ثبت نوبت حضوری برای این ساعت</button>
@@ -273,6 +302,13 @@
                             <span class="info-label">وضعیت:</span>
                             <span class="info-value"><em class="status @StatusCssClass(activeAppt.Status)">@StatusLabel(activeAppt.Status)</em></span>
                         </div>
+                        @if (activeAppt.Status == AppointmentStatus.Cancelled)
+                        {
+                            <div class="info-row">
+                                <span class="info-label">لغو شده توسط:</span>
+                                <span class="info-value" data-i18n-skip>@CancelledByLabel(activeAppt) (این ساعت اکنون خالی است)</span>
+                            </div>
+                        }
                         @if (!string.IsNullOrWhiteSpace(activeAppt.CustomerNote))
                         {
                             <div class="info-row">
@@ -1325,6 +1361,11 @@
         AppointmentStatus.NoShow => "عدم حضور",
         _ => status.ToString(),
     };
+
+    private static string CancelledByLabel(Appointment a) =>
+        string.IsNullOrWhiteSpace(a.CancelledBy) || a.CancelledBy == "مشتری"
+            ? $"مشتری ({CustomerName(a)})"
+            : a.CancelledBy;
 
     private static string StatusCssClass(AppointmentStatus status) => status switch
     {
