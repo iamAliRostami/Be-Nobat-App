@@ -10,8 +10,6 @@ import android.view.animation.DecelerateInterpolator
 import android.widget.TextView
 import android.widget.VideoView
 import androidx.appcompat.app.AppCompatActivity
-import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.os.LocaleListCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -20,20 +18,23 @@ import androidx.lifecycle.lifecycleScope
 import com.leon.be_nobat.BuildConfig
 import com.leon.be_nobat.R
 import com.leon.be_nobat.data.local.TokenManager
+import com.leon.be_nobat.domain.repository.AuthRepository
+import com.leon.be_nobat.helpers.App
 import com.leon.be_nobat.helpers.DeepLinkHelper
 import com.leon.be_nobat.helpers.PersianUtils
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import org.koin.android.ext.android.inject
 
 class StartActivity : AppCompatActivity() {
     companion object {
-        private const val DEFAULT_LANGUAGE_TAG = "fa"
         private const val STANDARD_SPLASH_DURATION_MS = 6500L
         private const val TARGET_SPLASH_DURATION_MS = 5500f
     }
 
     private val tokenManager: TokenManager by inject()
+    private val authRepository: AuthRepository by inject()
     private var isNavigated = false
     private var resolvedTarget: Intent? = null
 
@@ -42,8 +43,15 @@ class StartActivity : AppCompatActivity() {
         splashScreen.setOnExitAnimationListener { splashScreenViewProvider ->
             splashScreenViewProvider.remove()
         }
+        splashScreen.setKeepOnScreenCondition { !(application as App).isStartupReady }
         super.onCreate(savedInstanceState)
-        setDefaultLocaleIfNeeded()
+        lifecycleScope.launch {
+            (application as App).awaitStartup()
+            showSplashContent()
+        }
+    }
+
+    private fun showSplashContent() {
 
         // Edge-to-edge transparent system bars with matching background
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -237,7 +245,10 @@ class StartActivity : AppCompatActivity() {
 
         val session = tokenManager.currentSession()
         return if (session != null) {
-            if (session.user.isStaff) {
+            val freshUser = withTimeoutOrNull(3000L) {
+                authRepository.getMe().getOrNull()
+            } ?: session.user
+            if (freshUser.isStaff) {
                 Intent(this, AdminHomeActivity::class.java)
             } else {
                 Intent(this, HomeActivity::class.java)
@@ -260,11 +271,4 @@ class StartActivity : AppCompatActivity() {
         finish()
     }
 
-    private fun setDefaultLocaleIfNeeded() {
-        if (AppCompatDelegate.getApplicationLocales().isEmpty) {
-            AppCompatDelegate.setApplicationLocales(
-                LocaleListCompat.forLanguageTags(DEFAULT_LANGUAGE_TAG)
-            )
-        }
-    }
 }

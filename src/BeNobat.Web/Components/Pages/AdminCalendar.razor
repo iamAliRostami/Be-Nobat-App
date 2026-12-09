@@ -9,6 +9,7 @@
 @inject IServiceScopeFactory ScopeFactory
 @implements IDisposable
 @using System.Globalization
+@using BeNobat.Web.Application
 
 <PageTitle>تقویم نوبت‌ها | به‌نوبت</PageTitle>
 
@@ -66,22 +67,24 @@
                     @foreach (var slot in daySlots)
                     {
                         var slotAppts = GetAppointmentsForSlot(slot.Time);
-                        var hasAppt = slotAppts.Count > 0;
-                        var primaryAppt = slotAppts.FirstOrDefault();
+                        var activeSlotAppts = slotAppts.Where(a => a.Status != AppointmentStatus.Cancelled).ToList();
+                        var cancelledSlotAppts = slotAppts.Where(a => a.Status == AppointmentStatus.Cancelled).ToList();
+                        var hasAppt = activeSlotAppts.Count > 0;
+                        var primaryAppt = activeSlotAppts.FirstOrDefault();
                         var isUnbookable = !hasAppt && slot.IsActive && !BookingPolicy.IsBookable(BranchClock.FromLocal(SelectedDate, slot.Time, Zone), nowUtc);
                         var isInactive = !hasAppt && (!slot.IsActive || isUnbookable);
                         <button type="button"
                                 class="calendar-slot-btn @(hasAppt ? $"slot-has-booking {StatusCssClass(primaryAppt!.Status)}" : isUnbookable ? "slot-unbookable" : isInactive ? "slot-inactive" : "slot-free")"
                                 disabled="@isInactive"
                                 aria-disabled="@(isInactive ? "true" : "false")"
-                                title="@(isUnbookable ? "این زمان قابل رزرو نیست" : !slot.IsActive && !hasAppt ? "این زمان خارج از ساعات کاری است" : null)"
+                                title="@(isUnbookable ? "این زمان قابل رزرو نیست" : !slot.IsActive && !hasAppt ? "این زمان خارج از ساعات کاری است" : cancelledSlotAppts.Count > 0 && !hasAppt ? $"خالی — لغو شده توسط {CancelledByLabel(cancelledSlotAppts[0])}" : null)"
                                 @onclick="() => OnSlotClicked(slot.Time, slotAppts)">
                             <div class="slot-time">@LocalizedDate.LocalizeDigits(slot.Time.ToString("HH:mm"), UiLocale.Language)</div>
                             @if (hasAppt)
                             {
                                 <div class="slot-badge-container">
                                     <span class="slot-status-badge @StatusCssClass(primaryAppt!.Status)">
-                                        @(slotAppts.Count > 1 ? $"{LocalizedDate.FormatNumber(slotAppts.Count, UiLocale.Language)} نوبت رزرو" : StatusLabel(primaryAppt!.Status))
+                                        @(activeSlotAppts.Count > 1 ? $"{LocalizedDate.FormatNumber(activeSlotAppts.Count, UiLocale.Language)} نوبت رزرو" : StatusLabel(primaryAppt!.Status))
                                     </span>
                                 </div>
                             }
@@ -95,6 +98,12 @@
                             {
                                 <div class="slot-badge-container">
                                     <span class="slot-inactive-badge">غیرفعال</span>
+                                </div>
+                            }
+                            else if (cancelledSlotAppts.Count > 0)
+                            {
+                                <div class="slot-badge-container">
+                                    <span class="slot-empty-label">خالی (لغوشده)</span>
                                 </div>
                             }
                             else
@@ -151,6 +160,7 @@
                         </small>
                         @if (appointment.OverrunMinutes > 0) { <small class="appointment-hint changed">◔ خدمت حدود @appointment.OverrunMinutes دقیقه از بازه‌ی رزروشده بلندتر است (با فاصله‌ی بین نوبت‌ها جبران می‌شود).</small> }
                         @if (appointment.RequestedStartsAt is DateTimeOffset requestedStart) { <small class="appointment-hint changed">زمان درخواستی مشتری: @BranchClock.FormatDateTime(requestedStart, appointment.Branch.TimeZoneId, UiLocale.Language)</small> }
+                        @if (appointment.Status == AppointmentStatus.Cancelled) { <small class="appointment-hint changed">لغو شده توسط: <b data-i18n-skip>@CancelledByLabel(appointment)</b> — این بازه زمانی اکنون خالی است.</small> }
                         @if (!string.IsNullOrWhiteSpace(appointment.CustomerNote)) { <small><span>توضیح مشتری:</span> <span data-i18n-skip>@appointment.CustomerNote</span></small> }
                     </div>
                     <em class="status @StatusCssClass(appointment.Status)">@StatusLabel(appointment.Status)</em>
@@ -183,7 +193,7 @@
 {
     <div class="modal-backdrop" @onclick="CloseSlotDetails">
         <section class="form-modal slot-details-dialog" role="dialog" aria-modal="true" @onclick:stopPropagation>
-            @if (SelectedSlotDetails.Appointments.Count == 0)
+            @if (SelectedSlotDetails.Appointments.Count == 0 || SelectedSlotDetails.Appointments.All(a => a.Status == AppointmentStatus.Cancelled))
             {
                 <header class="modal-header">
                     <div class="modal-title-group">
@@ -193,7 +203,27 @@
                     <button type="button" class="close-button" aria-label="بستن پنجره" title="بستن" @onclick="CloseSlotDetails">×</button>
                 </header>
                 <div class="modal-body">
-                    <p class="empty-state" style="margin: 24px 0; text-align: center;">در این ساعت هیچ نوبتی ثبت نشده است (ساعت آزاد).</p>
+                    @if (SelectedSlotDetails.Appointments.Count == 0)
+                    {
+                        <p class="empty-state" style="margin: 24px 0; text-align: center;">در این ساعت هیچ نوبتی ثبت نشده است (ساعت آزاد).</p>
+                    }
+                    else
+                    {
+                        <p class="empty-state" style="margin: 12px 0; text-align: center;">این ساعت هم‌اکنون خالی و قابل رزرو است.</p>
+                        @foreach (var cancelledAppt in SelectedSlotDetails.Appointments)
+                        {
+                            <div class="appointment-details-card" style="margin-bottom: 10px;">
+                                <div class="info-row">
+                                    <span class="info-label">نوبت قبلی:</span>
+                                    <span class="info-value" data-i18n-skip>@CustomerName(cancelledAppt)</span>
+                                </div>
+                                <div class="info-row">
+                                    <span class="info-label">لغو شده توسط:</span>
+                                    <span class="info-value" data-i18n-skip>@CancelledByLabel(cancelledAppt)</span>
+                                </div>
+                            </div>
+                        }
+                    }
                 </div>
                 <footer class="modal-footer">
                     <button type="button" class="primary-button" @onclick="async () => { var s = SelectedSlotDetails.Slot; CloseSlotDetails(); await OpenWalkInDialog(s); }">＋ ثبت نوبت حضوری برای این ساعت</button>
@@ -272,6 +302,13 @@
                             <span class="info-label">وضعیت:</span>
                             <span class="info-value"><em class="status @StatusCssClass(activeAppt.Status)">@StatusLabel(activeAppt.Status)</em></span>
                         </div>
+                        @if (activeAppt.Status == AppointmentStatus.Cancelled)
+                        {
+                            <div class="info-row">
+                                <span class="info-label">لغو شده توسط:</span>
+                                <span class="info-value" data-i18n-skip>@CancelledByLabel(activeAppt) (این ساعت اکنون خالی است)</span>
+                            </div>
+                        }
                         @if (!string.IsNullOrWhiteSpace(activeAppt.CustomerNote))
                         {
                             <div class="info-row">
@@ -283,6 +320,10 @@
                 </div>
                 <footer class="modal-footer">
                     <button type="button" class="action-secondary btn-walkin" @onclick="async () => { var s = SelectedSlotDetails.Slot; CloseSlotDetails(); await OpenWalkInDialog(s); }">＋ نوبت دیگر در این ساعت</button>
+                    @if (activeAppt.Status is AppointmentStatus.Pending or AppointmentStatus.Confirmed)
+                    {
+                        <button type="button" class="action-secondary" @onclick="async () => { CloseSlotDetails(); await OpenMoveDialog(activeAppt); }">⇄ جابجایی نوبت</button>
+                    }
                     <button type="button" class="action-secondary" @onclick="() => CopyTrackingCode(activeAppt.TrackingCode)">کپی شماره پیگیری</button>
                     @if (activeAppt.Status == AppointmentStatus.Pending)
                     {
@@ -340,14 +381,35 @@
                         }
                     </select>
                 </label>
-                <label>خدمت
-                    <select @bind="WalkIn.ServiceId">
-                        @foreach (var svc in AvailableBranchServices)
+                <div class="walkin-services-field">
+                    <span class="walkin-field-label">خدمات (امکان انتخاب چند خدمت)</span>
+                    @if (AvailableBranchServices.Count == 0)
+                    {
+                        <small class="form-hint">برای این شعبه خدمتی یافت نشد.</small>
+                    }
+                    else
+                    {
+                        <div class="walkin-services-list">
+                            @foreach (var svc in AvailableBranchServices)
+                            {
+                                var isChecked = WalkIn.ServiceIds.Contains(svc.Id);
+                                <label class="walkin-service-item @(isChecked ? "selected" : "")">
+                                    <input type="checkbox" checked="@isChecked" @onchange="() => ToggleWalkInService(svc.Id)" />
+                                    <span class="walkin-service-name">@svc.Name</span>
+                                    <span class="walkin-service-meta">@LocalizedDate.FormatNumber(svc.Price, UiLocale.Language, "N0") تومان • @LocalizedDate.LocalizeDigits(svc.DurationMinutes.ToString(), UiLocale.Language) دقیقه</span>
+                                </label>
+                            }
+                        </div>
+                        @if (SelectedWalkInServices.Count > 0)
                         {
-                            <option value="@svc.Id">@svc.Name (@LocalizedDate.FormatNumber(svc.Price, UiLocale.Language, "N0") تومان - @svc.DurationMinutes دقیقه)</option>
+                            var totalMinutes = SelectedWalkInServices.Sum(s => s.DurationMinutes);
+                            var totalPrice = SelectedWalkInServices.Sum(s => s.Price);
+                            <small class="form-hint walkin-services-summary">
+                                @LocalizedDate.LocalizeDigits(SelectedWalkInServices.Count.ToString(), UiLocale.Language) خدمت انتخاب شده • مجموع زمان: @LocalizedDate.LocalizeDigits(totalMinutes.ToString(), UiLocale.Language) دقیقه • جمع مبلغ: @LocalizedDate.FormatNumber(totalPrice, UiLocale.Language, "N0") تومان
+                            </small>
                         }
-                    </select>
-                </label>
+                    }
+                </div>
                 <div class="form-row-2">
                     <label>تاریخ نوبت
                         <CalendarPicker @bind-Value="WalkInDate" @bind-Value:after="OnWalkInContextChanged" Language="@UiLocale.Language" />
@@ -389,6 +451,96 @@
     </div>
 }
 
+@if (MovingAppointment is not null)
+{
+    <div class="modal-backdrop" @onclick="CloseMoveDialog">
+        <section class="form-modal walkin-form-modal move-appt-modal" role="dialog" aria-modal="true" @onclick:stopPropagation>
+            <header class="modal-header">
+                <div>
+                    <h2>جابجایی نوبت</h2>
+                    <p class="modal-subtitle" data-i18n-skip>
+                        @CustomerName(MovingAppointment) — @BranchClock.FormatDate(MovingAppointment.StartsAt, MovingAppointment.Branch.TimeZoneId, UiLocale.Language) ساعت @BranchClock.FormatTime(MovingAppointment.StartsAt, MovingAppointment.Branch.TimeZoneId, UiLocale.Language)
+                    </p>
+                </div>
+                <button type="button" class="close-button" aria-label="بستن پنجره" title="بستن" @onclick="CloseMoveDialog">×</button>
+            </header>
+            <div class="modal-body">
+                @if (!string.IsNullOrEmpty(MoveError))
+                {
+                    <div class="auth-error" role="alert">@MoveError</div>
+                }
+                <div class="form-row-2">
+                    <label>تاریخ مقصد
+                        <CalendarPicker @bind-Value="MoveTargetDate" @bind-Value:after="LoadMoveDayContextAsync" Language="@UiLocale.Language" />
+                    </label>
+                    <label>ساعت مقصد
+                        <input type="time" dir="ltr" @bind="MoveTargetTime" @bind:after="UpdateMoveConflicts" />
+                    </label>
+                </div>
+                @if (MoveDaySlots.Count > 0)
+                {
+                    <div class="move-slots-section">
+                        <span class="walkin-field-label">انتخاب سریع از ساعات روز:</span>
+                        <div class="move-slots-grid">
+                            @foreach (var slot in MoveDaySlots)
+                            {
+                                var slotAppts = GetMoveAppointmentsForSlot(slot.Time);
+                                var isSelected = MoveTargetTime.Hour == slot.Time.Hour && MoveTargetTime.Minute == slot.Time.Minute;
+                                <button type="button"
+                                        class="move-slot-chip @(isSelected ? "selected" : "") @(slotAppts.Count > 0 ? "busy" : "free") @(!slot.IsActive ? "inactive" : "")"
+                                        @onclick="() => SelectMoveSlot(slot.Time)">
+                                    <strong>@LocalizedDate.LocalizeDigits(slot.Time.ToString("HH:mm"), UiLocale.Language)</strong>
+                                    <span data-i18n-skip>@(slotAppts.Count > 0 ? string.Join("، ", slotAppts.Select(CustomerName)) : (slot.IsActive ? "آزاد" : "غیرفعال"))</span>
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+                @if (MoveConflictingAppointments.Count > 0)
+                {
+                    <div class="move-conflict-box">
+                        <div class="move-conflict-title">
+                            ⚠ در ساعت @LocalizedDate.LocalizeDigits(MoveTargetTime.ToString("HH:mm"), UiLocale.Language) نوبت فعال دیگری ثبت شده است:
+                        </div>
+                        <div class="move-conflict-options">
+                            <label class="walkin-service-item @(MoveConflictMode == "swap" ? "selected" : "")">
+                                <input type="radio" name="moveConflictMode" checked="@(MoveConflictMode == "swap")" @onchange='() => MoveConflictMode = "swap"' />
+                                <span class="walkin-service-name">تعویض زمان دو نوبت (جابجایی با نوبت موجود)</span>
+                            </label>
+                            @if (MoveConflictMode == "swap" && MoveConflictingAppointments.Count > 1)
+                            {
+                                <select @bind="MoveSwapTargetId">
+                                    @foreach (var c in MoveConflictingAppointments)
+                                    {
+                                        <option value="@c.Id">@CustomerName(c) (@BranchClock.FormatTime(c.StartsAt, c.TimeZoneId, UiLocale.Language))</option>
+                                    }
+                                </select>
+                            }
+                            else if (MoveConflictMode == "swap")
+                            {
+                                var target = MoveConflictingAppointments[0];
+                                <small class="form-hint" data-i18n-skip>
+                                    نوبت «@CustomerName(target)» به ساعت @BranchClock.FormatTime(MovingAppointment.StartsAt, MovingAppointment.Branch.TimeZoneId, UiLocale.Language) منتقل می‌شود.
+                                </small>
+                            }
+                            <label class="walkin-service-item @(MoveConflictMode == "overlap" ? "selected" : "")">
+                                <input type="radio" name="moveConflictMode" checked="@(MoveConflictMode == "overlap")" @onchange='() => MoveConflictMode = "overlap"' />
+                                <span class="walkin-service-name">افزودن به عنوان نوبت دیگر در این ساعت</span>
+                            </label>
+                        </div>
+                    </div>
+                }
+            </div>
+            <footer class="modal-footer">
+                <button type="button" class="primary-button" @onclick="SubmitMoveAsync" disabled="@SubmittingMove">
+                    @(SubmittingMove ? "در حال جابجایی..." : "ثبت جابجایی")
+                </button>
+                <button type="button" class="action-secondary" @onclick="CloseMoveDialog">انصراف</button>
+            </footer>
+        </section>
+    </div>
+}
+
 @code {
     private Guid? ConfirmingId;
     private sealed record SlotDetails(TimeOnly Slot, List<Appointment> Appointments);
@@ -402,6 +554,171 @@
     }
 
     private void CloseSlotDetails() => SelectedSlotDetails = null;
+
+    // Move / Reschedule / Swap appointment modal state
+    private Appointment? MovingAppointment;
+    private DateOnly MoveTargetDate = BranchClock.Today(null);
+    private TimeOnly MoveTargetTime = new(10, 0);
+    private List<MoveCalendarRow> MoveDayAppointments = [];
+    private List<AvailabilityResolver.CalendarGridSlot> MoveDaySlots = [];
+    private List<MoveCalendarRow> MoveConflictingAppointments = [];
+    private string MoveConflictMode = "swap";
+    private Guid MoveSwapTargetId;
+    private string? MoveError;
+    private bool SubmittingMove;
+
+    private async Task OpenMoveDialog(Appointment appt)
+    {
+        MovingAppointment = appt;
+        MoveError = null;
+        MoveTargetDate = BranchClock.LocalDate(appt.StartsAt, appt.Branch.TimeZoneId);
+        MoveTargetTime = BranchClock.LocalTime(appt.StartsAt, appt.Branch.TimeZoneId);
+        await LoadMoveDayContextAsync();
+    }
+
+    private void CloseMoveDialog()
+    {
+        MovingAppointment = null;
+        MoveError = null;
+        MoveDayAppointments = [];
+        MoveDaySlots = [];
+        MoveConflictingAppointments = [];
+    }
+
+    private async Task LoadMoveDayContextAsync()
+    {
+        if (MovingAppointment is null) return;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync(Lifetime.Token);
+            var branch = MovingAppointment.Branch;
+            var (dayStart, dayEnd) = BranchClock.DayWindow(MoveTargetDate, branch.TimeZoneId);
+
+            MoveDayAppointments = await db.Appointments.AsNoTracking()
+                .Where(a => a.Id != MovingAppointment.Id &&
+                            a.DeletedAt == null &&
+                            a.BranchId == branch.Id &&
+                            (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed) &&
+                            a.StartsAt >= dayStart && a.StartsAt < dayEnd)
+                .OrderBy(a => a.StartsAt)
+                .Select(MoveCalendarRow.Projection)
+                .ToListAsync(Lifetime.Token);
+
+            var rules = await db.AvailabilityRules.AsNoTracking()
+                .Where(r => (r.EffectiveDate == null || r.EffectiveDate == MoveTargetDate) && r.DeletedAt == null && r.BusinessId == branch.BusinessId && (r.BranchId == null || r.BranchId == branch.Id))
+                .ToListAsync(Lifetime.Token);
+
+            var resourceIds = MovingAppointment.ResourceId is Guid rid
+                ? [rid]
+                : await db.Resources.AsNoTracking()
+                    .Where(r => r.BranchId == branch.Id && r.DeletedAt == null)
+                    .Select(r => r.Id)
+                    .ToListAsync(Lifetime.Token);
+            if (resourceIds.Count == 0) resourceIds = [Guid.Empty];
+
+            var intervals = AvailabilityResolver.MergeIntervals(
+                resourceIds.SelectMany(id => AvailabilityResolver.Resolve(rules, MoveTargetDate, branch.Id, id, branch.OpenHour, branch.CloseHour)));
+            var apptStarts = MoveDayAppointments.Select(a => BranchClock.LocalTime(a.StartsAt, branch.TimeZoneId));
+            MoveDaySlots = AvailabilityResolver.GridSlots(intervals, apptStarts).ToList();
+            UpdateMoveConflicts();
+        }
+        catch
+        {
+            MoveDayAppointments = [];
+            MoveDaySlots = [];
+            MoveConflictingAppointments = [];
+        }
+    }
+
+    private List<MoveCalendarRow> GetMoveAppointmentsForSlot(TimeOnly slot)
+    {
+        if (MovingAppointment is null) return [];
+        var tz = MovingAppointment.Branch.TimeZoneId;
+        return MoveDayAppointments.Where(a =>
+        {
+            var t = BranchClock.LocalTime(a.StartsAt, tz);
+            return t.Hour == slot.Hour && t.Minute >= slot.Minute && t.Minute < slot.Minute + 30;
+        }).ToList();
+    }
+
+    private void SelectMoveSlot(TimeOnly slotTime)
+    {
+        MoveTargetTime = slotTime;
+        UpdateMoveConflicts();
+    }
+
+    private void UpdateMoveConflicts()
+    {
+        if (MovingAppointment is null)
+        {
+            MoveConflictingAppointments = [];
+            return;
+        }
+        var targetStart = BranchClock.FromLocal(MoveTargetDate, MoveTargetTime, MovingAppointment.Branch.TimeZoneId).ToUniversalTime();
+        var duration = Math.Max(15, (int)Math.Round((MovingAppointment.EndsAt - MovingAppointment.StartsAt).TotalMinutes));
+        var targetEnd = targetStart.AddMinutes(duration);
+
+        MoveConflictingAppointments = MoveDayAppointments
+            .Where(a => a.StartsAt < targetEnd && a.EndsAt > targetStart)
+            .ToList();
+
+        if (MoveConflictingAppointments.Count > 0)
+        {
+            if (MoveConflictingAppointments.All(a => a.Id != MoveSwapTargetId))
+            {
+                MoveSwapTargetId = MoveConflictingAppointments[0].Id;
+            }
+            if (MoveConflictMode != "swap" && MoveConflictMode != "overlap")
+            {
+                MoveConflictMode = "swap";
+            }
+        }
+    }
+
+    private async Task SubmitMoveAsync()
+    {
+        if (MovingAppointment is null) return;
+        SubmittingMove = true;
+        MoveError = null;
+        try
+        {
+            await using var scope = ScopeFactory.CreateAsyncScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            var targetStartsAt = BranchClock.FromLocal(MoveTargetDate, MoveTargetTime, MovingAppointment.Branch.TimeZoneId);
+            Guid? swapWithId = MoveConflictingAppointments.Count > 0 && MoveConflictMode == "swap"
+                ? (MoveSwapTargetId != Guid.Empty ? MoveSwapTargetId : MoveConflictingAppointments[0].Id)
+                : null;
+            bool allowOverlap = MoveConflictingAppointments.Count > 0 && MoveConflictMode == "overlap";
+
+            var res = await AppointmentMoveService.MoveOrSwapAsync(
+                db,
+                MovingAppointment.Id,
+                targetStartsAt,
+                swapWithId,
+                allowOverlap,
+                Lifetime.Token);
+
+            if (!res.Success)
+            {
+                MoveError = res.Error ?? "امکان جابجایی نوبت وجود ندارد.";
+                return;
+            }
+
+            CloseMoveDialog();
+            Message = swapWithId.HasValue
+                ? "زمان دو نوبت با موفقیت جابجا شد."
+                : "نوبت با موفقیت به زمان جدید منتقل شد.";
+            await LoadAsync();
+        }
+        catch (Exception ex)
+        {
+            MoveError = "خطایی رخ داد: " + ex.Message;
+        }
+        finally
+        {
+            SubmittingMove = false;
+        }
+    }
 
     private async Task CopyTrackingCode(string code)
     {
@@ -484,9 +801,20 @@
         public string? CustomerName { get; set; }
         public string? PhoneNumber { get; set; }
         public Guid BranchId { get; set; }
-        public Guid ServiceId { get; set; }
+        public HashSet<Guid> ServiceIds { get; set; } = [];
         public Guid? ResourceId { get; set; }
         public string? Note { get; set; }
+    }
+
+    private IReadOnlyList<Service> SelectedWalkInServices =>
+        AvailableBranchServices.Where(s => WalkIn.ServiceIds.Contains(s.Id)).ToList();
+
+    private void ToggleWalkInService(Guid serviceId)
+    {
+        if (!WalkIn.ServiceIds.Add(serviceId))
+        {
+            WalkIn.ServiceIds.Remove(serviceId);
+        }
     }
 
     private async Task OpenWalkInDialog(TimeOnly? slotTime)
@@ -543,7 +871,7 @@
                 return;
             }
             var rules = await db.AvailabilityRules.AsNoTracking()
-                .Where(r => r.DeletedAt == null && r.BusinessId == branch.BusinessId && (r.BranchId == null || r.BranchId == branch.Id))
+                .Where(r => (r.EffectiveDate == null || r.EffectiveDate == WalkInDate) && r.DeletedAt == null && r.BusinessId == branch.BusinessId && (r.BranchId == null || r.BranchId == branch.Id))
                 .ToListAsync(Lifetime.Token);
             var resourceIds = WalkIn.ResourceId is Guid rid
                 ? [rid]
@@ -582,9 +910,10 @@
                 .OrderBy(s => s.SortOrder).ThenBy(s => s.Name)
                 .ToListAsync(token);
             AvailableBranchServices = services;
+            WalkIn.ServiceIds.Clear();
             if (services.Count > 0)
             {
-                WalkIn.ServiceId = services[0].Id;
+                WalkIn.ServiceIds.Add(services[0].Id);
             }
 
             var resources = await db.Resources
@@ -599,9 +928,9 @@
 
     private async Task SubmitWalkIn()
     {
-        if (WalkIn.BranchId == Guid.Empty || WalkIn.ServiceId == Guid.Empty)
+        if (WalkIn.BranchId == Guid.Empty || WalkIn.ServiceIds.Count == 0)
         {
-            WalkInError = "لطفاً شعبه و نوع خدمت را انتخاب کنید.";
+            WalkInError = "لطفاً شعبه و حداقل یک نوع خدمت را انتخاب کنید.";
             return;
         }
 
@@ -616,11 +945,14 @@
             var userManager = scope.ServiceProvider.GetRequiredService<UserManager<AppUser>>();
 
             var branch = await db.Branches.FirstOrDefaultAsync(b => b.Id == WalkIn.BranchId);
-            var service = await db.Services.FirstOrDefaultAsync(s => s.Id == WalkIn.ServiceId && s.DeletedAt == null);
+            var selectedServices = await db.Services
+                .Where(s => WalkIn.ServiceIds.Contains(s.Id) && s.DeletedAt == null)
+                .OrderBy(s => s.SortOrder).ThenBy(s => s.Name)
+                .ToListAsync();
 
-            if (branch is null || service is null)
+            if (branch is null || selectedServices.Count == 0)
             {
-                WalkInError = "شعبه یا خدمت نامعتبر است.";
+                WalkInError = "شعبه یا خدمات انتخاب‌شده نامعتبر است.";
                 return;
             }
 
@@ -654,18 +986,20 @@
                 await userManager.AddToRoleAsync(customer, AppRoles.Customer);
             }
 
+            var totalDurationMinutes = selectedServices.Sum(s => s.DurationMinutes);
+            var totalPrice = selectedServices.Sum(s => s.Price);
             var startsAt = BranchClock.FromLocal(WalkInDate, time, branch.TimeZoneId);
-            var endsAt = startsAt.AddMinutes(service.DurationMinutes);
+            var endsAt = startsAt.AddMinutes(totalDurationMinutes);
 
             var appointment = new Appointment
             {
                 BranchId = branch.Id,
-                ServiceId = service.Id,
+                ServiceId = selectedServices[0].Id,
                 ResourceId = WalkIn.ResourceId,
                 CustomerId = customer.Id,
                 StartsAt = startsAt,
                 EndsAt = endsAt,
-                FinalPrice = service.Price,
+                FinalPrice = totalPrice,
                 Currency = "IRR",
                 Status = AppointmentStatus.Confirmed,
                 CustomerNote = string.IsNullOrWhiteSpace(WalkIn.Note) ? "مراجعه حضوری / متفرقه" : WalkIn.Note.Trim(),
@@ -673,12 +1007,15 @@
                 UpdatedAt = DateTimeOffset.UtcNow
             };
 
-            appointment.Services.Add(new AppointmentService
+            foreach (var service in selectedServices)
             {
-                ServiceId = service.Id,
-                Price = service.Price,
-                DurationMinutes = service.DurationMinutes
-            });
+                appointment.Services.Add(new AppointmentService
+                {
+                    ServiceId = service.Id,
+                    Price = service.Price,
+                    DurationMinutes = service.DurationMinutes
+                });
+            }
 
             db.Appointments.Add(appointment);
             await db.SaveChangesAsync();
@@ -889,7 +1226,9 @@
                 var rules = scopedBusinessIds.Count == 0
                     ? []
                     : await db.AvailabilityRules.AsNoTracking()
-                        .Where(r => r.DeletedAt == null && scopedBusinessIds.Contains(r.BusinessId))
+                        .Where(r => r.DeletedAt == null && scopedBusinessIds.Contains(r.BusinessId)
+                            && (r.EffectiveDate == null || r.EffectiveDate == SelectedDate)
+                            && (r.BranchId == null || scopedBranchIds.Contains(r.BranchId.Value)))
                         .ToListAsync(token);
                 var resources = scopedBranchIds.Count == 0
                     ? []
@@ -983,6 +1322,9 @@
 
     private string BusinessUrl(Business business) => EntityUrl(IsPlatformAdmin ? "/platform" : "/businesses", "businessId", business.Id);
 
+    private static string CustomerName(MoveCalendarRow appointment) =>
+        string.IsNullOrWhiteSpace(appointment.DisplayName) ? appointment.Email ?? "مشتری" : appointment.DisplayName;
+
     private static string CustomerName(Appointment appointment) =>
         string.IsNullOrWhiteSpace(appointment.Customer.DisplayName) ? appointment.Customer.Email ?? "مشتری" : appointment.Customer.DisplayName;
 
@@ -1019,6 +1361,11 @@
         AppointmentStatus.NoShow => "عدم حضور",
         _ => status.ToString(),
     };
+
+    private static string CancelledByLabel(Appointment a) =>
+        string.IsNullOrWhiteSpace(a.CancelledBy) || a.CancelledBy == "مشتری"
+            ? $"مشتری ({CustomerName(a)})"
+            : a.CancelledBy;
 
     private static string StatusCssClass(AppointmentStatus status) => status switch
     {

@@ -1,3 +1,4 @@
+@using BeNobat.Web.Application
 @page "/admin/analytics"
 @attribute [Authorize(Policy = Policies.ManageAppointments)]
 @rendermode InteractiveServer
@@ -360,9 +361,13 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
 </style>
 
 @code {
-    private List<Business> FilterBusinesses = [];
-    private List<Branch> Branches = [];
-    private List<Resource> Resources = [];
+    private record BusinessOption(Guid Id, string Name);
+    private record BranchOption(Guid Id, string Name, Guid BusinessId, BusinessOption Business);
+    private record ResourceOption(Guid Id, string Name, Guid BranchId);
+
+    private List<BusinessOption> FilterBusinesses = [];
+    private List<BranchOption> Branches = [];
+    private List<ResourceOption> Resources = [];
 
     private string BusinessFilter = "";
     private string BranchFilter = "";
@@ -383,16 +388,18 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
     private List<StatItem> BranchStats = [];
     private List<StatItem> BusinessStats = [];
 
-    private IEnumerable<Branch> FilterBranches => Branches.Where(x => !Guid.TryParse(BusinessFilter, out var bId) || x.BusinessId == bId);
-    private IEnumerable<Resource> FilterResources => Resources.Where(x => FilterBranches.Any(b => b.Id == x.BranchId) && (!Guid.TryParse(BranchFilter, out var brId) || x.BranchId == brId));
+    private IEnumerable<BranchOption> FilterBranches => Branches.Where(x => !Guid.TryParse(BusinessFilter, out var bId) || x.BusinessId == bId);
+    private IEnumerable<ResourceOption> FilterResources => Resources.Where(x => FilterBranches.Any(b => b.Id == x.BranchId) && (!Guid.TryParse(BranchFilter, out var brId) || x.BranchId == brId));
 
     protected override async Task OnInitializedAsync()
     {
         var branchQuery = await Access.ManagedBranchesAsync();
-        Branches = await branchQuery.Include(b => b.Business).Where(b => b.DeletedAt == null && b.Business.DeletedAt == null).ToListAsync();
+        Branches = await branchQuery.AsNoTracking().Where(b => b.DeletedAt == null && b.Business.DeletedAt == null)
+            .Select(b => new BranchOption(b.Id, b.Name, b.BusinessId, new BusinessOption(b.Business.Id, b.Business.Name))).ToListAsync();
         FilterBusinesses = Branches.Select(b => b.Business).DistinctBy(b => b.Id).OrderBy(b => b.Name).ToList();
         var branchIds = Branches.Select(b => b.Id).ToList();
-        Resources = await Db.Resources.Where(r => r.DeletedAt == null && branchIds.Contains(r.BranchId) && r.Kind == "staff").OrderBy(r => r.Name).ToListAsync();
+        Resources = await Db.Resources.AsNoTracking().Where(r => r.DeletedAt == null && branchIds.Contains(r.BranchId) && r.Kind == "staff").OrderBy(r => r.Name)
+            .Select(r => new ResourceOption(r.Id, r.Name, r.BranchId)).ToListAsync();
 
         await LoadAnalytics();
     }
@@ -413,10 +420,7 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
     private async Task LoadAnalytics()
     {
         var apptQuery = await Access.AppointmentsAsync();
-        var query = apptQuery
-            .Include(a => a.Branch).ThenInclude(b => b.Business)
-            .Include(a => a.Resource)
-            .AsNoTracking();
+        var query = apptQuery.AsNoTracking();
 
         if (Guid.TryParse(BusinessFilter, out var bizId)) query = query.Where(a => a.Branch.BusinessId == bizId);
         if (Guid.TryParse(BranchFilter, out var brId)) query = query.Where(a => a.BranchId == brId);
@@ -428,13 +432,12 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
             query = query.Where(a => a.StartsAt >= cutoff && a.StartsAt <= DateTimeOffset.UtcNow);
         }
 
-        var appts = await query.ToListAsync();
+        var appts = await AnalyticsQueries.Summarize(query).ToListAsync();
 
-        TotalCount = appts.Count;
-        var completed = appts.Where(a => a.Status == AppointmentStatus.Completed).ToList();
-        CompletedCount = completed.Count;
-        TotalRevenue = completed.Sum(a => a.FinalPrice);
-        var totalMinutes = completed.Sum(a => Math.Max(0, (a.EndsAt - a.StartsAt).TotalMinutes));
+        TotalCount = appts.Sum(a => a.TotalCount);
+        CompletedCount = appts.Sum(a => a.CompletedCount);
+        TotalRevenue = appts.Sum(a => a.Revenue);
+        var totalMinutes = appts.Sum(a => a.Minutes);
         TotalWorkHours = Math.Round(totalMinutes / 60.0, 1);
 
         // Staff Breakdown - aggregated by Resource ID
@@ -446,8 +449,8 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
             .Select(r =>
             {
                 var rAppts = apptsByStaff.GetValueOrDefault(r.Id, []);
-                var comp = rAppts.Where(a => a.Status == AppointmentStatus.Completed).ToList();
-                var mins = comp.Sum(a => Math.Max(0, (a.EndsAt - a.StartsAt).TotalMinutes));
+                var comp = rAppts;
+                var mins = comp.Sum(a => a.Minutes);
                 var br = Branches.FirstOrDefault(b => b.Id == r.BranchId);
                 return new StatItem(
                     r.Id,
@@ -455,27 +458,27 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
                     br?.Name ?? "",
                     br?.Name ?? "",
                     br?.Business?.Name ?? "",
-                    rAppts.Count,
-                    comp.Count,
-                    comp.Sum(a => a.FinalPrice),
+                    rAppts.Sum(a => a.TotalCount),
+                    comp.Sum(a => a.CompletedCount),
+                    comp.Sum(a => a.Revenue),
                     Math.Round(mins / 60.0, 1)
                 );
             })
             .Concat(
                 apptsByStaff.Where(kvp => !listedStaffIds.Contains(kvp.Key)).Select(kvp =>
                 {
-                    var comp = kvp.Value.Where(a => a.Status == AppointmentStatus.Completed).ToList();
-                    var mins = comp.Sum(a => Math.Max(0, (a.EndsAt - a.StartsAt).TotalMinutes));
+                    var comp = kvp.Value;
+                    var mins = comp.Sum(a => a.Minutes);
                     var first = kvp.Value.First();
                     return new StatItem(
                         kvp.Key,
-                        first.Resource?.Name ?? "نامشخص",
-                        first.Branch?.Name ?? "",
-                        first.Branch?.Name ?? "",
-                        first.Branch?.Business?.Name ?? "",
-                        kvp.Value.Count,
-                        comp.Count,
-                        comp.Sum(a => a.FinalPrice),
+                        first.ResourceName ?? "نامشخص",
+                        first.BranchName ?? "",
+                        first.BranchName ?? "",
+                        first.BusinessName ?? "",
+                        kvp.Value.Sum(a => a.TotalCount),
+                        comp.Sum(a => a.CompletedCount),
+                        comp.Sum(a => a.Revenue),
                         Math.Round(mins / 60.0, 1)
                     );
                 })
@@ -494,35 +497,35 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
             .Select(b =>
             {
                 var bAppts = apptsByBranch.GetValueOrDefault(b.Id, []);
-                var comp = bAppts.Where(a => a.Status == AppointmentStatus.Completed).ToList();
-                var mins = comp.Sum(a => Math.Max(0, (a.EndsAt - a.StartsAt).TotalMinutes));
+                var comp = bAppts;
+                var mins = comp.Sum(a => a.Minutes);
                 return new StatItem(
                     b.Id,
                     b.Name,
                     b.Business?.Name ?? "",
                     b.Name,
                     b.Business?.Name ?? "",
-                    bAppts.Count,
-                    comp.Count,
-                    comp.Sum(a => a.FinalPrice),
+                    bAppts.Sum(a => a.TotalCount),
+                    comp.Sum(a => a.CompletedCount),
+                    comp.Sum(a => a.Revenue),
                     Math.Round(mins / 60.0, 1)
                 );
             })
             .Concat(
                 apptsByBranch.Where(kvp => !listedBranchIds.Contains(kvp.Key)).Select(kvp =>
                 {
-                    var comp = kvp.Value.Where(a => a.Status == AppointmentStatus.Completed).ToList();
-                    var mins = comp.Sum(a => Math.Max(0, (a.EndsAt - a.StartsAt).TotalMinutes));
+                    var comp = kvp.Value;
+                    var mins = comp.Sum(a => a.Minutes);
                     var first = kvp.Value.First();
                     return new StatItem(
                         kvp.Key,
-                        first.Branch?.Name ?? "نامشخص",
-                        first.Branch?.Business?.Name ?? "",
-                        first.Branch?.Name ?? "نامشخص",
-                        first.Branch?.Business?.Name ?? "",
-                        kvp.Value.Count,
-                        comp.Count,
-                        comp.Sum(a => a.FinalPrice),
+                        first.BranchName ?? "نامشخص",
+                        first.BusinessName ?? "",
+                        first.BranchName ?? "نامشخص",
+                        first.BusinessName ?? "",
+                        kvp.Value.Sum(a => a.TotalCount),
+                        comp.Sum(a => a.CompletedCount),
+                        comp.Sum(a => a.Revenue),
                         Math.Round(mins / 60.0, 1)
                     );
                 })
@@ -533,7 +536,7 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
             .ToList();
 
         // Business Breakdown - aggregated by Business ID
-        var apptsByBiz = appts.GroupBy(a => a.Branch.BusinessId).ToDictionary(g => g.Key, g => g.ToList());
+        var apptsByBiz = appts.GroupBy(a => a.BusinessId).ToDictionary(g => g.Key, g => g.ToList());
         var bizList = FilterBusinesses.ToList();
         var listedBizIds = bizList.Select(b => b.Id).ToHashSet();
 
@@ -541,35 +544,35 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
             .Select(biz =>
             {
                 var bAppts = apptsByBiz.GetValueOrDefault(biz.Id, []);
-                var comp = bAppts.Where(a => a.Status == AppointmentStatus.Completed).ToList();
-                var mins = comp.Sum(a => Math.Max(0, (a.EndsAt - a.StartsAt).TotalMinutes));
+                var comp = bAppts;
+                var mins = comp.Sum(a => a.Minutes);
                 return new StatItem(
                     biz.Id,
                     biz.Name,
                     "",
                     "",
                     biz.Name,
-                    bAppts.Count,
-                    comp.Count,
-                    comp.Sum(a => a.FinalPrice),
+                    bAppts.Sum(a => a.TotalCount),
+                    comp.Sum(a => a.CompletedCount),
+                    comp.Sum(a => a.Revenue),
                     Math.Round(mins / 60.0, 1)
                 );
             })
             .Concat(
                 apptsByBiz.Where(kvp => !listedBizIds.Contains(kvp.Key)).Select(kvp =>
                 {
-                    var comp = kvp.Value.Where(a => a.Status == AppointmentStatus.Completed).ToList();
-                    var mins = comp.Sum(a => Math.Max(0, (a.EndsAt - a.StartsAt).TotalMinutes));
+                    var comp = kvp.Value;
+                    var mins = comp.Sum(a => a.Minutes);
                     var first = kvp.Value.First();
                     return new StatItem(
                         kvp.Key,
-                        first.Branch?.Business?.Name ?? "نامشخص",
+                        first.BusinessName ?? "نامشخص",
                         "",
                         "",
-                        first.Branch?.Business?.Name ?? "نامشخص",
-                        kvp.Value.Count,
-                        comp.Count,
-                        comp.Sum(a => a.FinalPrice),
+                        first.BusinessName ?? "نامشخص",
+                        kvp.Value.Sum(a => a.TotalCount),
+                        comp.Sum(a => a.CompletedCount),
+                        comp.Sum(a => a.Revenue),
                         Math.Round(mins / 60.0, 1)
                     );
                 })
@@ -583,12 +586,18 @@ html[data-theme="dark"] .availability-row strong[style*="color: #059669"] {
         var tehran = TimeZoneInfo.FindSystemTimeZoneById("Asia/Tehran");
         var nowTehran = TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, tehran).Date;
         var minDate = nowTehran.AddDays(-13);
+        var trendStart = BranchClock.DayWindow(DateOnly.FromDateTime(minDate), "Asia/Tehran").Start;
+        var trendEnd = BranchClock.DayWindow(DateOnly.FromDateTime(nowTehran), "Asia/Tehran").End;
+        var trendRows = await query.Where(a => a.Status == AppointmentStatus.Completed
+                && a.StartsAt >= trendStart && a.StartsAt < trendEnd)
+            .Select(a => new { a.StartsAt, a.FinalPrice }).ToListAsync();
+        var appointmentsByDay = trendRows.ToLookup(a => TimeZoneInfo.ConvertTime(a.StartsAt, tehran).Date);
         DailyTrend = Enumerable.Range(0, 14)
             .Select(i => minDate.AddDays(i))
             .Select(d =>
             {
-                var dayAppts = appts.Where(a => TimeZoneInfo.ConvertTime(a.StartsAt, tehran).Date == d).ToList();
-                var dayComp = dayAppts.Where(a => a.Status == AppointmentStatus.Completed).ToList();
+                var dayAppts = appointmentsByDay[d].ToList();
+                var dayComp = dayAppts;
                 var jDate = LocalizedDate.DayAndMonth(DateOnly.FromDateTime(d), "fa");
                 return new DayTrendItem(
                     $"{jDate.Day} {jDate.Month}",

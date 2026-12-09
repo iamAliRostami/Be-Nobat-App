@@ -137,6 +137,24 @@
                 tools:text="فعال‌سازی" />
 
             <com.google.android.material.button.MaterialButton
+                android:id="@+id/btnActionNoShow"
+                style="@style/Widget.BeNobat.Button.Outlined"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:layout_marginHorizontal="4dp"
+                android:minHeight="38dp"
+                android:paddingTop="6dp"
+                android:paddingBottom="6dp"
+                android:text="عدم حضور"
+                android:textSize="12.5sp"
+                android:maxLines="1"
+                android:singleLine="true"
+                android:ellipsize="end"
+                android:visibility="gone"
+                app:cornerRadius="10dp" />
+
+            <com.google.android.material.button.MaterialButton
                 android:id="@+id/btnAction2"
                 style="@style/Widget.BeNobat.Button"
                 android:layout_width="0dp"

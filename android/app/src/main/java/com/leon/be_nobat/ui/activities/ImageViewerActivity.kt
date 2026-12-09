@@ -9,6 +9,10 @@ import android.widget.ImageButton
 import android.widget.TextView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.view.isVisible
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import coil.load
 import com.leon.be_nobat.R
 import com.leon.be_nobat.ui.views.ZoomableImageView
@@ -40,13 +44,15 @@ class ImageViewerActivity : AppCompatActivity() {
         }
 
         if (source.startsWith("data:image/")) {
-            try {
-                val encoded = source.substringAfter("base64,")
-                val bytes = Base64.decode(encoded, Base64.DEFAULT)
-                val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
-                if (bmp != null) imageView.setImageBitmap(bmp) else finish()
-            } catch (_: Exception) {
-                finish()
+            lifecycleScope.launch {
+                val bitmap = withContext(Dispatchers.Default) {
+                    runCatching {
+                        val encoded = source.substringAfter("base64,")
+                        val bytes = Base64.decode(encoded, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    }.getOrNull()
+                }
+                if (bitmap != null) imageView.setImageBitmap(bitmap) else finish()
             }
         } else {
             imageView.load(source) {

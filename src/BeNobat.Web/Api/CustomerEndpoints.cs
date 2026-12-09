@@ -91,7 +91,10 @@ public static class CustomerEndpoints
                 Rubika: p.Rubika,
                 WhatsApp: p.WhatsApp,
                 LinkedIn: p.LinkedIn,
-                Aparat: p.Aparat
+                Aparat: p.Aparat,
+                DiscountPercent3Months: p.DiscountPercent3Months,
+                DiscountPercent6Months: p.DiscountPercent6Months,
+                DiscountPercent12Months: p.DiscountPercent12Months
             ));
         }).AllowAnonymous();
         var customer = root.MapGroup("").RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = MobileAuthentication.Scheme });
@@ -146,7 +149,7 @@ public static class CustomerEndpoints
         {
             var now = DateTimeOffset.UtcNow;
             var count = await CustomerCancellation.Eligible(db, db.Appointments.IgnoreQueryFilters().Where(a => a.DeletedAt == null && a.Id == appointmentId && a.CustomerId == scope.UserId), now)
-                .ExecuteUpdateAsync(update => update.SetProperty(a => a.Status, AppointmentStatus.Cancelled).SetProperty(a => a.UpdatedAt, now), ct);
+                .ExecuteUpdateAsync(update => update.SetProperty(a => a.Status, AppointmentStatus.Cancelled).SetProperty(a => a.CancelledBy, "مشتری").SetProperty(a => a.UpdatedAt, now), ct);
             if (count == 0)
             {
                 var exists = await db.Appointments.IgnoreQueryFilters().AnyAsync(a => a.DeletedAt == null && a.Id == appointmentId && a.CustomerId == scope.UserId, ct);

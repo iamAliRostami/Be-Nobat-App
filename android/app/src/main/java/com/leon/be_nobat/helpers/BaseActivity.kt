@@ -382,14 +382,22 @@ abstract class BaseActivity : AppCompatActivity() {
         val btnAdmin = findViewById<com.google.android.material.button.MaterialButton>(R.id.btnAdminPanel)
         if (btnAdmin != null) {
             lifecycleScope.launch {
-                val session = tokenManager.currentSession()
-                if (session?.user?.isStaff == true) {
-                    btnAdmin.visibility = View.VISIBLE
-                    btnAdmin.setOnClickListener {
-                        startActivity(Intent(this@BaseActivity, AdminHomeActivity::class.java))
+                val cached = tokenManager.currentSession()
+                fun applyAdminButton(user: User?) {
+                    if (user?.isStaff == true) {
+                        btnAdmin.visibility = View.VISIBLE
+                        btnAdmin.setOnClickListener {
+                            startActivity(Intent(this@BaseActivity, AdminHomeActivity::class.java))
+                        }
+                    } else {
+                        btnAdmin.visibility = View.GONE
                     }
-                } else {
-                    btnAdmin.visibility = View.GONE
+                }
+                applyAdminButton(cached?.user)
+                if (cached != null) {
+                    authRepository.getMe().onSuccess { freshUser ->
+                        applyAdminButton(freshUser)
+                    }
                 }
             }
         }
@@ -554,9 +562,17 @@ abstract class BaseActivity : AppCompatActivity() {
                         else -> R.drawable.bg_drawer_badge_teal
                     }
                     updateDrawerBadge(menu.findItem(R.id.drawer_system_messages), badges.unreadBroadcasts, broadcastBg)
+
+                    val planDays = badges.businessPlanDaysLeft
+                    if (planDays != null && planDays <= 7) {
+                        val planBg = if (planDays <= 0) R.drawable.bg_drawer_badge_red else R.drawable.bg_drawer_badge_amber
+                        updateDrawerAlertBadge(menu.findItem(R.id.drawer_business_profile), true, planBg)
+                    } else {
+                        updateDrawerAlertBadge(menu.findItem(R.id.drawer_business_profile), false, R.drawable.bg_drawer_badge_amber)
+                    }
                 }
             }
-            if (!loadedBadges) {
+            if (!loadedBadges && com.leon.be_nobat.BuildConfig.DEMO_MODE) {
                 updateDrawerBadge(menu.findItem(R.id.drawer_calendar), 226, R.drawable.bg_drawer_badge_red)
                 updateDrawerBadge(menu.findItem(R.id.drawer_system_messages), 3, R.drawable.bg_drawer_badge_red)
                 if (isPlatform) {
@@ -727,6 +743,21 @@ abstract class BaseActivity : AppCompatActivity() {
             item.actionView = null
             return
         }
+        val textStr = if (count > 99) "+ 99" else count.toString()
+        val display = if (PersianUtils.isEnglishLocale()) textStr else PersianUtils.toPersianDigits(textStr)
+        setDrawerBadgeText(item, display, bgRes)
+    }
+
+    protected fun updateDrawerAlertBadge(item: android.view.MenuItem?, show: Boolean, bgRes: Int, label: String = "!") {
+        if (item == null) return
+        if (!show) {
+            item.actionView = null
+            return
+        }
+        setDrawerBadgeText(item, label, bgRes)
+    }
+
+    private fun setDrawerBadgeText(item: android.view.MenuItem, text: String, bgRes: Int) {
         val view = item.actionView ?: layoutInflater.inflate(R.layout.view_drawer_badge, null).also {
             it.layoutParams = android.view.ViewGroup.LayoutParams(
                 android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -737,8 +768,7 @@ abstract class BaseActivity : AppCompatActivity() {
         val tv = view.findViewById<android.widget.TextView>(R.id.tvDrawerBadge) ?: return
         val density = resources.displayMetrics.density
         val sizePx = (22 * density).toInt()
-        val textStr = if (count > 99) "+ 99" else count.toString()
-        tv.text = if (PersianUtils.isEnglishLocale()) textStr else PersianUtils.toPersianDigits(textStr)
+        tv.text = text
         tv.setBackgroundResource(bgRes)
         tv.minimumWidth = sizePx
     }

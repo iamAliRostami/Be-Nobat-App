@@ -27,6 +27,7 @@ class BusinessAdapter(
 ) : ListAdapter<Business, BusinessAdapter.VH>(DIFF) {
 
     companion object {
+        private val FAVORITE_PAYLOAD = Any()
         val DIFF = object : DiffUtil.ItemCallback<Business>() {
             override fun areItemsTheSame(a: Business, b: Business) = a.id == b.id
             override fun areContentsTheSame(a: Business, b: Business) = a == b
@@ -59,6 +60,25 @@ class BusinessAdapter(
     }
 
     inner class VH(val binding: ItemBusinessBinding) : RecyclerView.ViewHolder(binding.root) {
+        fun bindFavorite(item: Business) {
+            binding.apply {
+                val fav = isFavorite(item.id)
+                btnFavorite.setImageResource(
+                    if (fav) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline
+                )
+                androidx.core.widget.ImageViewCompat.setImageTintList(
+                    btnFavorite,
+                    android.content.res.ColorStateList.valueOf(
+                        if (fav) Color.parseColor("#EF4444") else Color.WHITE
+                    )
+                )
+                btnFavorite.contentDescription = root.context.getString(
+                    if (fav) R.string.remove_favorite else R.string.add_to_favorites
+                )
+                btnFavorite.setOnClickListener { onFavoriteToggle(item, fav) }
+            }
+        }
+
         fun bind(item: Business) {
             binding.apply {
                 val cat = item.category.trim()
@@ -125,21 +145,7 @@ class BusinessAdapter(
                     tvRequiresApproval.setText(R.string.requires_approval)
                 }
 
-                // Favorite
-                val fav = isFavorite(item.id)
-                btnFavorite.setImageResource(
-                    if (fav) R.drawable.ic_heart_filled else R.drawable.ic_heart_outline
-                )
-                androidx.core.widget.ImageViewCompat.setImageTintList(
-                    btnFavorite,
-                    android.content.res.ColorStateList.valueOf(
-                        if (fav) Color.parseColor("#EF4444") else Color.WHITE
-                    )
-                )
-                btnFavorite.contentDescription = root.context.getString(
-                    if (fav) R.string.remove_favorite else R.string.add_to_favorites
-                )
-                btnFavorite.setOnClickListener { onFavoriteToggle(item, fav) }
+                bindFavorite(item)
 
                 // Actions
                 root.setOnClickListener { onClick(item) }
@@ -166,6 +172,21 @@ class BusinessAdapter(
                     }
                 }
             }
+        }
+    }
+
+    fun refreshFavorites(changedIds: Set<String>) {
+        if (changedIds.isEmpty()) return
+        currentList.forEachIndexed { index, business ->
+            if (business.id in changedIds) notifyItemChanged(index, FAVORITE_PAYLOAD)
+        }
+    }
+
+    override fun onBindViewHolder(holder: VH, position: Int, payloads: MutableList<Any>) {
+        if (payloads.isNotEmpty() && payloads.all { it === FAVORITE_PAYLOAD }) {
+            holder.bindFavorite(getItem(position))
+        } else {
+            super.onBindViewHolder(holder, position, payloads)
         }
     }
 

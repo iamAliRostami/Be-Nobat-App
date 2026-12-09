@@ -49,12 +49,12 @@ class ProfileActivity : BaseActivity() {
     }
 
     private val upgradeLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-        viewModel.loadBusinessRequest()
+        viewModel.refreshProfileStatus()
     }
 
     override fun onResume() {
         super.onResume()
-        viewModel.loadBusinessRequest()
+        viewModel.refreshProfileStatus()
     }
 
     private val tokenManager: TokenManager by inject()

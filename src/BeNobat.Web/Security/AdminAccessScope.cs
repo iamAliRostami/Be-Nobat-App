@@ -277,6 +277,14 @@ public sealed class AdminAccessScope(
                 ? "تکمیل یا عدم حضور فقط پس از شروع نوبت ثبت می‌شود."
                 : "این تغییر وضعیت برای نوبت مجاز نیست (وضعیت نوبت قبلاً نهایی شده است).";
         appointment.Status = to;
+        if (to == AppointmentStatus.Cancelled)
+        {
+            var actorId = await UserIdAsync();
+            var actorName = actorId != Guid.Empty
+                ? await db.Users.AsNoTracking().Where(u => u.Id == actorId).Select(u => u.DisplayName).FirstOrDefaultAsync()
+                : null;
+            appointment.CancelledBy = string.IsNullOrWhiteSpace(actorName) ? "مدیریت" : actorName;
+        }
         appointment.UpdatedAt = now;
         await db.SaveChangesAsync();
         return null;

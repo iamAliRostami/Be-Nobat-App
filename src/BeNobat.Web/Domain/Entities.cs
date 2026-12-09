@@ -278,6 +278,7 @@ public sealed class Appointment : Entity
     /// فقط زمان است و کدهای هم‌زمان را شبیه هم می‌کرد). فقط برای نمایش است.
     /// </summary>
     public string TrackingCode => Id.ToString("N")[^8..].ToUpperInvariant();
+    public string? CancelledBy { get; set; }
 
     public Branch Branch { get; set; } = null!;
     public Service Service { get; set; } = null!;

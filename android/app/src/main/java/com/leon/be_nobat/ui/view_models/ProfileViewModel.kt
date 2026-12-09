@@ -116,6 +116,20 @@ class ProfileViewModel(
             }
     }
 
+    fun refreshProfileStatus() = viewModelScope.launch {
+        getMeUseCase()
+            .onSuccess { user ->
+                _state.value = _state.value.copy(
+                    user = user,
+                    displayName = user.displayName,
+                    phoneNumber = user.phoneNumber ?: "",
+                    email = user.email ?: "",
+                    avatarUrl = user.avatarUrl,
+                )
+            }
+        loadBusinessRequest()
+    }
+
     fun loadBusinessRequest() = viewModelScope.launch {
         _state.value = _state.value.copy(loadingBusinessRequest = true)
         getMyBusinessRequestUseCase()

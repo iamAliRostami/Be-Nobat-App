@@ -272,6 +272,7 @@
             var changed = await CustomerCancellation.Eligible(db, db.Appointments.IgnoreQueryFilters()
                 .Where(a => a.Id == appointmentId && a.CustomerId == userId && a.DeletedAt == null && session.Any()), now)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(a => a.Status, AppointmentStatus.Cancelled)
+                    .SetProperty(a => a.CancelledBy, "مشتری")
                     .SetProperty(a => a.UpdatedAt, now));
             if (changed == 0)
             {

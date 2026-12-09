@@ -10,7 +10,8 @@ import android.widget.HorizontalScrollView
 import android.widget.TextView
 import androidx.core.view.isVisible
 import com.leon.be_nobat.domain.model.Category
-import androidx.core.widget.NestedScrollView
+import androidx.recyclerview.widget.ConcatAdapter
+import com.leon.be_nobat.ui.adapters.HomeSectionAdapter
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -51,7 +52,8 @@ class HomeActivity : BaseActivity() {
     private lateinit var categoryAdapter: HomeCategoryAdapter
     private lateinit var businessList: RecyclerView
     private lateinit var categoriesRecyclerView: RecyclerView
-    private lateinit var homeScrollView: NestedScrollView
+    private lateinit var homeHeader: View
+    private lateinit var homeFooter: View
     private lateinit var swipeRefresh: SwipeRefreshLayout
     private lateinit var loadingProgress: android.widget.ProgressBar
     private lateinit var emptyStateText: TextView
@@ -70,21 +72,22 @@ class HomeActivity : BaseActivity() {
         setupMainHeader(getString(R.string.platform_businesses))
 
         businessList = findViewById(R.id.businessList)
-        categoriesRecyclerView = findViewById(R.id.categoriesRecyclerView)
-        homeScrollView = findViewById(R.id.homeScrollView)
+        homeHeader = layoutInflater.inflate(R.layout.item_home_header, businessList, false)
+        homeFooter = layoutInflater.inflate(R.layout.item_home_footer, businessList, false)
+        categoriesRecyclerView = homeHeader.findViewById(R.id.categoriesRecyclerView)
         swipeRefresh = findViewById(R.id.swipeRefresh)
-        loadingProgress = findViewById(R.id.loadingProgress)
-        emptyStateText = findViewById(R.id.emptyStateText)
-        errorText = findViewById(R.id.errorText)
-        searchInput = findViewById(R.id.searchInput)
-        btnClearCategory = findViewById(R.id.btnClearCategory)
-        tvActiveCategoryFilter = findViewById(R.id.tvActiveCategoryFilter)
+        loadingProgress = homeFooter.findViewById(R.id.loadingProgress)
+        emptyStateText = homeFooter.findViewById(R.id.emptyStateText)
+        errorText = homeFooter.findViewById(R.id.errorText)
+        searchInput = homeHeader.findViewById(R.id.searchInput)
+        btnClearCategory = homeHeader.findViewById(R.id.btnClearCategory)
+        tvActiveCategoryFilter = homeHeader.findViewById(R.id.tvActiveCategoryFilter)
 
-        findViewById<MaterialButton>(R.id.btnFilterSort).setOnClickListener {
+        homeHeader.findViewById<MaterialButton>(R.id.btnFilterSort).setOnClickListener {
             showFilterSortDialog()
         }
 
-        btnHeroAction = findViewById(R.id.btnHeroAction)
+        btnHeroAction = homeHeader.findViewById(R.id.btnHeroAction)
 
         // Setup Hero Banner action -> Open today's free slots bottom sheet
         btnHeroAction?.setOnClickListener {
@@ -92,16 +95,16 @@ class HomeActivity : BaseActivity() {
         }
 
         // Setup Bank Mehr Quick Shortcuts
-        findViewById<View>(R.id.btnShortcutContact)?.setOnClickListener {
+        homeHeader.findViewById<View>(R.id.btnShortcutContact)?.setOnClickListener {
             startActivity(Intent(this, ContactUsActivity::class.java))
         }
-        findViewById<View>(R.id.btnShortcutSlots)?.setOnClickListener {
+        homeHeader.findViewById<View>(R.id.btnShortcutSlots)?.setOnClickListener {
             showTodaySlotsBottomSheet()
         }
-        findViewById<View>(R.id.btnShortcutHowItWorks)?.setOnClickListener {
+        homeHeader.findViewById<View>(R.id.btnShortcutHowItWorks)?.setOnClickListener {
             showHowItWorksDialog()
         }
-        findViewById<View>(R.id.btnShortcutUpgrade)?.setOnClickListener {
+        homeHeader.findViewById<View>(R.id.btnShortcutUpgrade)?.setOnClickListener {
             checkAuthAndNavigate(BusinessUpgradeActivity::class.java)
         }
 
@@ -159,14 +162,14 @@ class HomeActivity : BaseActivity() {
         )
 
         businessList.layoutManager = LinearLayoutManager(this)
-        businessList.adapter = adapter
-
-        // Pagination inside NestedScrollView
-        homeScrollView.setOnScrollChangeListener(NestedScrollView.OnScrollChangeListener { v, _, scrollY, _, _ ->
-            val totalContentHeight = v.getChildAt(0).measuredHeight
-            val scrollViewHeight = v.measuredHeight
-            if (scrollY >= (totalContentHeight - scrollViewHeight - 400) && viewModel.state.value.hasMore && !viewModel.state.value.loading) {
-                viewModel.loadMore()
+        businessList.adapter = ConcatAdapter(HomeSectionAdapter(homeHeader), adapter, HomeSectionAdapter(homeFooter))
+        businessList.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrolled(recyclerView: RecyclerView, dx: Int, dy: Int) {
+                if (dy <= 0) return
+                val layout = recyclerView.layoutManager as LinearLayoutManager
+                if (layout.findLastVisibleItemPosition() >= layout.itemCount - 5) {
+                    viewModel.loadMore()
+                }
             }
         })
 
@@ -184,7 +187,7 @@ class HomeActivity : BaseActivity() {
                 viewModel.updateQuery(v.text.toString().trim())
                 viewModel.refresh(initial = true)
                 hideKeyboard()
-                val target = findViewById<View>(R.id.tvTopCentersTitle) ?: businessList
+                val target = homeHeader.findViewById<View>(R.id.tvTopCentersTitle) ?: businessList
                 scrollToView(target)
                 true
             } else {
@@ -192,7 +195,7 @@ class HomeActivity : BaseActivity() {
             }
         }
 
-        val searchLayout = findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.searchLayout)
+        val searchLayout = homeHeader.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.searchLayout)
         searchLayout?.setEndIconOnClickListener {
             searchInput.text?.clear()
             viewModel.updateQuery("")
@@ -392,8 +395,8 @@ class HomeActivity : BaseActivity() {
             dialog.dismiss()
             viewModel.setSortAndFilter(viewModel.state.value.sortOption, instantOnly = true)
             showToast(getString(R.string.filter_applied_instant))
-            homeScrollView.postDelayed({
-                val target = findViewById<View>(R.id.tvTopCentersTitle) ?: businessList
+            businessList.postDelayed({
+                val target = homeHeader.findViewById<View>(R.id.tvTopCentersTitle) ?: businessList
                 scrollToView(target)
             }, 100)
         }
@@ -403,13 +406,16 @@ class HomeActivity : BaseActivity() {
     }
 
     private fun scrollToView(target: View) {
-        var top = 0
-        var current: View? = target
-        while (current != null && current != homeScrollView) {
-            top += current.top
-            current = current.parent as? View
+        businessList.post {
+            var top = 0
+            var current: View? = target
+            while (current != null && current != homeHeader) {
+                top += current.top
+                current = current.parent as? View
+            }
+            (businessList.layoutManager as LinearLayoutManager)
+                .scrollToPositionWithOffset(0, -top.coerceAtLeast(0))
         }
-        homeScrollView.smoothScrollTo(0, top.coerceAtLeast(0))
     }
 
     private fun selectCategory(cat: String) {
@@ -417,7 +423,7 @@ class HomeActivity : BaseActivity() {
         viewModel.refresh(initial = true)
         categoryAdapter.submitList(getCategoryList(cat, viewModel.state.value.categories))
         if (cat.isNotEmpty()) {
-            val target = findViewById<View>(R.id.tvTopCentersTitle) ?: businessList
+            val target = homeHeader.findViewById<View>(R.id.tvTopCentersTitle) ?: businessList
             scrollToView(target)
         }
     }
@@ -615,12 +621,13 @@ class HomeActivity : BaseActivity() {
             categoryAdapter.submitList(getCategoryList(state.category, state.categories))
         }
 
-        val favChanged = lastFavoriteSnapshot != null && lastFavoriteSnapshot != state.favoriteSnapshot
+        val previousFavorites = lastFavoriteSnapshot.orEmpty()
+        val changedFavoriteIds = (previousFavorites.keys + state.favoriteSnapshot.keys)
+            .filterTo(mutableSetOf()) { previousFavorites[it] != state.favoriteSnapshot[it] }
         lastFavoriteSnapshot = state.favoriteSnapshot
+        // Update the current list before AsyncListDiffer dispatches any moves.
+        adapter.refreshFavorites(changedFavoriteIds)
         adapter.submitList(state.items)
-        if (favChanged) {
-            adapter.notifyDataSetChanged()
-        }
 
         // Update Today Slots Bottom Sheet if visible
         todaySlotsDialog?.let { d ->

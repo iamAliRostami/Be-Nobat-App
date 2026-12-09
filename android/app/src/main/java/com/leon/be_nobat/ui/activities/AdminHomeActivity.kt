@@ -203,7 +203,6 @@ class AdminHomeActivity : BaseActivity() {
     }
 
     override fun isPlanExpiredLock(): Boolean = allPlansExpired
-
     private fun checkNotSuspended(): Boolean {
         if (!allPlansExpired) return true
         showSuspendedDialog()

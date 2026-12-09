@@ -1,4 +1,5 @@
-﻿@inherits LayoutComponentBase
+@using BeNobat.Web.Application
+@inherits LayoutComponentBase
 @using BeNobat.Web.Domain
 @using BeNobat.Web.Infrastructure
 @using Microsoft.EntityFrameworkCore
@@ -421,17 +422,65 @@ html[data-theme="dark"][data-sidebar-collapsed="true"] .sidebar-badge-count {
 
             var isPlatformAdmin = user.IsInRole(AppRoles.PlatformAdmin);
 
-            // نوبت‌های در انتظار تایید
-            pendingAppointmentsCount = await db.Appointments
-                .AsNoTracking()
-                .Where(a => a.Status == AppointmentStatus.Pending)
-                .CountAsync();
+            // نوبت‌های در انتظار تایید و نظرات در انتظار تایید بر اساس دسترسی کاربر
+            if (isPlatformAdmin)
+            {
+                pendingAppointmentsCount = await db.Appointments
+                    .AsNoTracking()
+                    .Where(a => a.Status == AppointmentStatus.Pending)
+                    .CountAsync();
 
-            // نظرات در انتظار تایید
-            pendingReviewsCount = await db.Reviews
-                .AsNoTracking()
-                .Where(r => r.Status == ReviewStatus.Pending)
-                .CountAsync();
+                pendingReviewsCount = await db.Reviews
+                    .AsNoTracking()
+                    .Where(r => r.Status == ReviewStatus.Pending)
+                    .CountAsync();
+            }
+            else if (userId.HasValue)
+            {
+                var uidVal = userId.Value;
+                var userMemberships = await db.BranchMemberships
+                    .AsNoTracking()
+                    .Where(m => m.UserId == uidVal && m.DeletedAt == null && m.Branch.DeletedAt == null && m.Branch.Business.DeletedAt == null)
+                    .Select(m => new { m.BranchId, m.Role })
+                    .ToListAsync();
+
+                var managerBranchIds = userMemberships
+                    .Where(m => m.Role.Contains(AppRoles.Owner, StringComparison.OrdinalIgnoreCase) ||
+                                m.Role.Contains(AppRoles.Manager, StringComparison.OrdinalIgnoreCase))
+                    .Select(m => m.BranchId)
+                    .Distinct()
+                    .ToList();
+
+                var staffOnlyBranchIds = userMemberships
+                    .Where(m => m.Role.Contains(AppRoles.Staff, StringComparison.OrdinalIgnoreCase))
+                    .Select(m => m.BranchId)
+                    .Except(managerBranchIds)
+                    .Distinct()
+                    .ToList();
+
+                if (managerBranchIds.Count > 0 || staffOnlyBranchIds.Count > 0)
+                {
+                    pendingAppointmentsCount = await db.Appointments
+                        .AsNoTracking()
+                        .Where(a => a.Status == AppointmentStatus.Pending &&
+                                    a.Branch.DeletedAt == null &&
+                                    a.Branch.Business.DeletedAt == null &&
+                                    (managerBranchIds.Contains(a.BranchId) ||
+                                     (staffOnlyBranchIds.Contains(a.BranchId) && a.Resource != null && a.Resource.UserId == uidVal)))
+                        .CountAsync();
+                }
+
+                if (managerBranchIds.Count > 0)
+                {
+                    pendingReviewsCount = await db.Reviews
+                        .AsNoTracking()
+                        .Where(r => r.DeletedAt == null &&
+                                    r.Status == ReviewStatus.Pending &&
+                                    r.BranchId.HasValue &&
+                                    managerBranchIds.Contains(r.BranchId.Value))
+                        .CountAsync();
+                }
+            }
 
             if (isPlatformAdmin)
             {
@@ -486,7 +535,7 @@ html[data-theme="dark"][data-sidebar-collapsed="true"] .sidebar-badge-count {
                 var myBusiness = await db.BranchMemberships
                     .AsNoTracking()
                     .Where(m => m.UserId == userId.Value && (m.Role == AppRoles.Owner || m.Role == AppRoles.Manager))
-                    .Select(m => m.Branch.Business)
+                    .Select(m => new { m.Branch.Business.Id, m.Branch.Business.PlanExpiresAt })
                     .FirstOrDefaultAsync();
 
                 if (myBusiness is not null)
@@ -510,20 +559,8 @@ html[data-theme="dark"][data-sidebar-collapsed="true"] .sidebar-badge-count {
                 }
 
                 var targetUid = userId.Value;
-                var eligibleMessages = await db.AdminBroadcastMessages
-                    .AsNoTracking()
-                    .Where(m => m.TargetUserId == null || m.TargetUserId == targetUid)
-                    .Select(m => new { m.Id, m.Priority })
-                    .ToListAsync();
-
-                var readMessageIds = (await db.AdminMessageReads
-                    .AsNoTracking()
-                    .Where(r => r.UserId == targetUid)
-                    .Select(r => r.MessageId)
-                    .ToListAsync()).ToHashSet();
-
-                var unreadList = eligibleMessages.Where(m => !readMessageIds.Contains(m.Id)).ToList();
-                unreadBroadcastsCount = unreadList.Count;
+                var unreadList = await BroadcastQueries.UnreadCounts(db, targetUid).ToListAsync();
+                unreadBroadcastsCount = unreadList.Sum(m => m.Count);
 
                 if (unreadList.Any(m => string.Equals(m.Priority, "Urgent", StringComparison.OrdinalIgnoreCase)))
                 {

@@ -11,6 +11,11 @@ import android.os.Bundle
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.appcompat.app.AppCompatActivity
 import androidx.exifinterface.media.ExifInterface
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.google.android.material.button.MaterialButton
 import com.leon.be_nobat.R
 import com.leon.be_nobat.helpers.AppToast
@@ -51,15 +56,21 @@ class ImageCropActivity : AppCompatActivity() {
             return
         }
 
-        val bitmap = loadOrientedBitmap(Uri.parse(sourceUriStr))
-        if (bitmap == null) {
-            AppToast.show(this, "خواندن تصویر انجام نشد.")
-            finish()
-            return
-        }
-
-        cropView.setImageBitmap(bitmap)
+        val confirmButton = findViewById<MaterialButton>(R.id.btnCropConfirm)
+        confirmButton.isEnabled = false
         if (aspectRatio > 0f) cropView.setAspectRatio(aspectRatio)
+        lifecycleScope.launch {
+            val bitmap = withContext(Dispatchers.IO) {
+                loadOrientedBitmap(Uri.parse(sourceUriStr))
+            }
+            if (bitmap == null) {
+                AppToast.show(this@ImageCropActivity, "خواندن تصویر انجام نشد.")
+                finish()
+            } else {
+                cropView.setImageBitmap(bitmap)
+                confirmButton.isEnabled = true
+            }
+        }
 
         findViewById<MaterialButton>(R.id.btnCropCancel).setOnClickListener {
             setResult(Activity.RESULT_CANCELED)
@@ -77,14 +88,32 @@ class ImageCropActivity : AppCompatActivity() {
         findViewById<MaterialButton>(R.id.btnAspectWide).setOnClickListener {
             cropView.setAspectRatio(16f / 9f)
         }
-        findViewById<MaterialButton>(R.id.btnCropConfirm).setOnClickListener {
+        confirmButton.setOnClickListener {
             val cropped = cropView.getCroppedBitmap() ?: return@setOnClickListener
-            val outFile = File(cacheDir, "cropped_${UUID.randomUUID()}.jpg")
-            FileOutputStream(outFile).use { out ->
-                cropped.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            confirmButton.isEnabled = false
+            lifecycleScope.launch {
+                try {
+                    val outFile = withContext(Dispatchers.IO) {
+                        val file = File(cacheDir, "cropped_${UUID.randomUUID()}.jpg")
+                        try {
+                            FileOutputStream(file).use { out ->
+                                check(cropped.compress(Bitmap.CompressFormat.JPEG, 92, out))
+                            }
+                            file
+                        } catch (e: Exception) {
+                            file.delete()
+                            throw e
+                        }
+                    }
+                    setResult(Activity.RESULT_OK, Intent().setData(Uri.fromFile(outFile)))
+                    finish()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    AppToast.show(this@ImageCropActivity, "ذخیره تصویر انجام نشد.")
+                    confirmButton.isEnabled = true
+                }
             }
-            setResult(Activity.RESULT_OK, Intent().setData(Uri.fromFile(outFile)))
-            finish()
         }
     }
 

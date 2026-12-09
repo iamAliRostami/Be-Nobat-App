@@ -73,10 +73,17 @@ class AdminCalendarViewModel(
     val state: StateFlow<AdminCalendarUiState> = _state.asStateFlow()
 
     private val changingIds = mutableSetOf<String>()
+    private val rescheduledSmsIds = mutableSetOf<String>()
     private val _smsQueue = MutableStateFlow<List<ManagementAppointment>>(emptyList())
     val smsQueue = _smsQueue.asStateFlow()
     var smsPermissionPending = false
-    fun acknowledgeSms(id: String) { if (_smsQueue.value.firstOrNull()?.id == id) _smsQueue.value = _smsQueue.value.drop(1) }
+    fun isRescheduleSms(id: String): Boolean = id in rescheduledSmsIds
+    fun acknowledgeSms(id: String) {
+        if (_smsQueue.value.firstOrNull()?.id == id) {
+            _smsQueue.value = _smsQueue.value.drop(1)
+            rescheduledSmsIds.remove(id)
+        }
+    }
 
     private var loadJob: Job? = null
     private var isInitialized = false
@@ -340,12 +347,73 @@ class AdminCalendarViewModel(
     }
 
     suspend fun getBranches() = managementRepo?.listBranches(pageSize = 100)?.getOrNull()?.items ?: emptyList()
-    suspend fun getServices(branchId: String? = null) = managementRepo?.listServices(pageSize = 100)?.getOrNull()?.items ?: emptyList()
-    suspend fun getResources(branchId: String? = null) = managementRepo?.listResources(branchId = branchId, pageSize = 100)?.getOrNull()?.items ?: emptyList()
+    suspend fun getServices(businessId: String? = null, branchId: String? = null) =
+        managementRepo?.listServices(businessId = businessId, branchId = branchId, includeInactive = false, pageSize = 100)?.getOrNull()?.items ?: emptyList()
+    suspend fun getResources(branchId: String? = null, businessId: String? = null) =
+        managementRepo?.listResources(branchId = branchId, businessId = businessId, includeInactive = false, pageSize = 100)?.getOrNull()?.items ?: emptyList()
+
+    fun moveAppointment(
+        appointmentId: String,
+        targetStartsAt: String,
+        swapWithAppointmentId: String?,
+        allowOverlap: Boolean,
+        onResult: (Boolean, String?) -> Unit,
+    ) = viewModelScope.launch {
+        if (managementRepo == null) {
+            onResult(false, "سرویس در دسترس نیست")
+            return@launch
+        }
+        val input = com.leon.be_nobat.domain.model.ManagementMoveAppointmentInput(
+            targetStartsAt = targetStartsAt,
+            swapWithAppointmentId = swapWithAppointmentId,
+            allowOverlap = allowOverlap,
+        )
+        managementRepo.moveAppointment(appointmentId, input).onSuccess { updated ->
+            val queued = mutableListOf(updated)
+            rescheduledSmsIds.add(updated.id)
+            if (!swapWithAppointmentId.isNullOrBlank()) {
+                managementRepo.getAppointment(swapWithAppointmentId).onSuccess { otherUpdated ->
+                    queued.add(otherUpdated)
+                    rescheduledSmsIds.add(otherUpdated.id)
+                }
+            }
+            _smsQueue.value = _smsQueue.value + queued
+            load()
+            onResult(true, null)
+        }.onFailure { e ->
+            onResult(false, e.message)
+        }
+    }
+
+    suspend fun getMoveDayData(
+        branchId: String,
+        businessId: String,
+        resourceId: String?,
+        dateIso: String,
+        excludeAppointmentId: String,
+    ): Pair<List<ManagementAppointment>, List<CalendarGridSlot>> {
+        val repo = managementRepo ?: return emptyList<ManagementAppointment>() to emptyList()
+        val appts = repo.listAppointments(
+            branchId = branchId,
+            date = dateIso,
+            pageSize = 200,
+        ).getOrNull()?.items.orEmpty()
+            .filter {
+                it.id != excludeAppointmentId &&
+                    (it.status == "Pending" || it.status == "Confirmed")
+            }
+        val slots = computeActiveSlots(
+            dateIso = dateIso,
+            businessIdFilter = businessId,
+            branchIdFilter = branchId,
+            resourceIdFilter = resourceId,
+        ) ?: emptyList()
+        return appts to slots
+    }
 
     fun createWalkInAppointment(
         branchId: String,
-        serviceId: String,
+        serviceIds: List<String>,
         resourceId: String?,
         startsAt: String,
         customerName: String?,
@@ -357,9 +425,11 @@ class AdminCalendarViewModel(
             onResult(false, "سرویس در دسترس نیست")
             return@launch
         }
+        val cleanIds = serviceIds.filter { it.isNotBlank() }.distinct()
         val input = com.leon.be_nobat.domain.model.ManagementWalkInInput(
             branchId = branchId,
-            serviceId = serviceId,
+            serviceId = cleanIds.firstOrNull(),
+            serviceIds = cleanIds,
             resourceId = resourceId,
             startsAt = startsAt,
             customerName = customerName,

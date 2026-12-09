@@ -189,6 +189,7 @@ interface ManagementRepository {
 
     suspend fun getAppointment(id: String): Result<ManagementAppointment>
     suspend fun setAppointmentStatus(id: String, input: ManagementStatusInput): Result<ManagementAppointment>
+    suspend fun moveAppointment(id: String, input: com.leon.be_nobat.domain.model.ManagementMoveAppointmentInput): Result<ManagementAppointment>
     suspend fun createWalkInAppointment(input: com.leon.be_nobat.domain.model.ManagementWalkInInput): Result<ManagementAppointment>
 
     // reviews

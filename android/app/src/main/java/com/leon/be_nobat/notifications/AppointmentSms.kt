@@ -11,6 +11,9 @@ import com.leon.be_nobat.domain.model.ManagementAppointment
 object AppointmentSms {
     fun send(context: Context, appointment: ManagementAppointment): String = DeviceSms.send(
         context, appointment.customerPhoneNumber, AppointmentMessages.body(appointment), "وضعیت ذخیره شد")
+
+    fun sendRescheduled(context: Context, appointment: ManagementAppointment): String = DeviceSms.send(
+        context, appointment.customerPhoneNumber, AppointmentMessages.rescheduledBody(appointment), "نوبت جابجا شد")
 }
 
 /** Reusable SMS app handoff. Sensitive message bodies are never logged or persisted here. */

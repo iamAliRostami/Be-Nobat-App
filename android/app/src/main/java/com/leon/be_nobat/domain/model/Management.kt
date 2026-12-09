@@ -523,6 +523,7 @@ data class SidebarBadgesDto(
     val pendingPasswordResets: Int = 0,
     val unreadBroadcasts: Int = 0,
     val highestBroadcastPriority: String? = null,
+    val businessPlanDaysLeft: Int? = null,
 )
 
 @Serializable

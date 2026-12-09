@@ -40,6 +40,15 @@ object AppointmentMessages {
     fun body(a: ManagementAppointment) = body(a.status, a.businessName, a.branchName,
         a.serviceNames.ifEmpty { listOf(a.serviceName).filter { it.isNotBlank() } }, a.startsAt, a.timeZoneId, a.trackingCode)
 
+    fun rescheduledBody(a: ManagementAppointment): String = buildString {
+        val services = a.serviceNames.ifEmpty { listOf(a.serviceName).filter { it.isNotBlank() } }
+        append("به‌نوبت\nزمان نوبت شما تغییر یافت (اصلاح نوبت)\n")
+        append(listOf(a.businessName, a.branchName).filter { it.isNotBlank() }.joinToString(" - "))
+        if (services.isNotEmpty()) append("\nخدمات: ${services.joinToString("، ")}")
+        append("\nزمان جدید: ${date(a.startsAt, a.timeZoneId)}")
+        if (a.trackingCode.isNotBlank()) append("\nشناسه نوبت: ${a.trackingCode}")
+    }
+
     fun newAppointmentBody(a: ManagementAppointment): String = buildString {
         val services = a.serviceNames.ifEmpty { listOf(a.serviceName).filter { it.isNotBlank() } }
         append(listOf(a.businessName, a.branchName).filter { it.isNotBlank() }.joinToString(" - "))

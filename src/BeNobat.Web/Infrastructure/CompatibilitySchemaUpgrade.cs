@@ -299,6 +299,7 @@ public static class CompatibilitySchemaUpgrade
             ALTER TABLE benobat."Appointments" ADD COLUMN IF NOT EXISTS "DepositReceiptData" bytea NULL;
             ALTER TABLE benobat."Appointments" ADD COLUMN IF NOT EXISTS "DepositTrackingCode" text NULL;
             ALTER TABLE benobat."Appointments" ADD COLUMN IF NOT EXISTS "DepositPaidAt" timestamptz NULL;
+            ALTER TABLE benobat."Appointments" ADD COLUMN IF NOT EXISTS "CancelledBy" text NULL;
 
             CREATE TABLE IF NOT EXISTS benobat."BusinessGalleryItems" (
                 "Id" uuid PRIMARY KEY, "CreatedAt" timestamptz NOT NULL, "UpdatedAt" timestamptz NOT NULL,

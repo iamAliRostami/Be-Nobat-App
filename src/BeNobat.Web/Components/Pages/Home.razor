@@ -1,3 +1,4 @@
+@using BeNobat.Web.Application
 @page "/"
 @layout Layout.PublicLayout
 @rendermode InteractiveServer
@@ -77,9 +78,9 @@
             @foreach (var business in Results)
             {
                 <BusinessCard @key="business.Id" Id="@business.Id" Name="@business.Name" Category="@business.Category" City="@business.City"
-                              Location="@(business.Branches.FirstOrDefault()?.Address ?? business.City)"
-                              Rating="@Rating(business)" ReviewCount="@business.Reviews.Count"
-                              HeaderUrl="@(business.HeaderContentType != null || business.HeaderData != null ? $"/media/business/{business.Id}/header" : null)"
+                              Location="@(business.Address)"
+                              Rating="@Rating(business)" ReviewCount="@business.ReviewCount"
+                              HeaderUrl="@(business.HasHeader ? $"/media/business/{business.Id}/header" : null)"
                               ReturnUrl="@SearchReturnUrl"
                               UserId="@CurrentUserId" IsFavorite="@FavoriteIds.Contains(business.Id)"
                               OnToggled="@(isFavorite => FavoriteChanged(business.Id, isFavorite))" />
@@ -113,7 +114,7 @@
     private int TotalBusinesses;
     private Guid? CurrentUserId;
     private HashSet<Guid> FavoriteIds = [];
-    private List<Business> Results { get; set; } = [];
+    private List<BusinessCardData> Results { get; set; } = [];
 
     private static readonly string[] QuickTags = ["کوتاهی مو", "دندانپزشکی", "ماساژ"];
 
@@ -201,37 +202,16 @@
     private async Task LoadFeaturedAsync()
     {
         await using var db = await DbFactory.CreateDbContextAsync();
-        var featured = await db.Businesses.AsNoTracking()
+        var favoriteIds = FavoriteIds.ToArray();
+        Results = await db.Businesses.AsNoTracking()
             .Where(b => b.Branches.Any())
-            .Include(b => b.Branches)
-            .Include(b => b.Reviews.Where(r => r.Status == ReviewStatus.Published))
-            .OrderByDescending(b => b.Reviews.Count(r => r.Status == ReviewStatus.Published))
+            .OrderByDescending(b => favoriteIds.Contains(b.Id))
+            .ThenByDescending(b => b.Reviews.Count(r => r.Status == ReviewStatus.Published))
             .ThenByDescending(b => b.CreatedAt)
-            .Take(24)
+            .ThenBy(b => b.Id)
+            .Take(12)
+            .Select(BusinessCardData.Projection)
             .ToListAsync();
-
-        if (FavoriteIds.Count > 0)
-        {
-            var missingFavIds = FavoriteIds.Where(id => !featured.Any(f => f.Id == id)).ToList();
-            if (missingFavIds.Count > 0)
-            {
-                var extraFavorites = await db.Businesses.AsNoTracking()
-                    .Where(b => missingFavIds.Contains(b.Id) && b.Branches.Any())
-                    .Include(b => b.Branches)
-                    .Include(b => b.Reviews.Where(r => r.Status == ReviewStatus.Published))
-                    .ToListAsync();
-                featured.AddRange(extraFavorites);
-            }
-            Results = featured.OrderByDescending(b => FavoriteIds.Contains(b.Id))
-                .ThenByDescending(b => b.Reviews.Count(r => r.Status == ReviewStatus.Published))
-                .ThenByDescending(b => b.CreatedAt)
-                .Take(12)
-                .ToList();
-        }
-        else
-        {
-            Results = featured.Take(12).ToList();
-        }
     }
 
     private string SearchReturnUrl => HasSearched
@@ -246,7 +226,7 @@
         else FavoriteIds.Remove(businessId);
 
         Results = Results.OrderByDescending(b => FavoriteIds.Contains(b.Id))
-            .ThenByDescending(b => b.Reviews.Count(r => r.Status == ReviewStatus.Published))
+            .ThenByDescending(b => b.ReviewCount)
             .ThenByDescending(b => b.CreatedAt)
             .ToList();
     }
@@ -297,9 +277,7 @@
 
         IQueryable<Business> BaseQuery() => db.Businesses.AsNoTracking()
             .Where(b => b.Branches.Any())
-            .Where(b => category == "" || b.Category == category)
-            .Include(b => b.Branches)
-            .Include(b => b.Reviews.Where(r => r.Status == ReviewStatus.Published));
+            .Where(b => category == "" || b.Category == category);
 
         IQueryable<Business> ApplyTerm(IQueryable<Business> query) =>
             term.Length == 0
@@ -317,13 +295,13 @@
             ? withTerm
             : withTerm.Where(b => EF.Functions.ILike(b.City, cityA) || EF.Functions.ILike(b.City, cityB));
 
-        Results = await withCity.OrderByDescending(b => b.CreatedAt).Take(24).ToListAsync();
+        Results = await withCity.OrderByDescending(b => b.CreatedAt).ThenBy(b => b.Id).Take(24).Select(BusinessCardData.Projection).ToListAsync();
 
         // شهر را فیلتر «سخت‌گیرانه» در نظر نمی‌گیریم: اگر با محدود کردن به شهر نتیجه‌ای نبود ولی بدون آن
         // هست، همان‌ها را نشان می‌دهیم و به کاربر می‌گوییم به‌جای یک صفحه‌ی خالی.
         if (Results.Count == 0 && city.Length > 0)
         {
-            var withoutCity = await withTerm.OrderByDescending(b => b.CreatedAt).Take(24).ToListAsync();
+            var withoutCity = await withTerm.OrderByDescending(b => b.CreatedAt).ThenBy(b => b.Id).Take(24).Select(BusinessCardData.Projection).ToListAsync();
             if (withoutCity.Count > 0)
             {
                 Results = withoutCity;
@@ -373,7 +351,7 @@
         await LoadFeaturedAsync();
     }
 
-    private string Rating(Business business) => business.Reviews.Count == 0
+    private string Rating(BusinessCardData business) => business.ReviewCount == 0
         ? "—"
-        : LocalizedDate.FormatNumber(Math.Round(business.Reviews.Average(x => x.Rating), 1), UiLocale.Language, "0.0");
+        : LocalizedDate.FormatNumber(Math.Round(business.AverageRating ?? 0, 1), UiLocale.Language, "0.0");
 }

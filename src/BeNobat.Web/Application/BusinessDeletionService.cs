@@ -140,7 +140,7 @@ public static class BusinessDeletionService
 
         await db.BusinessRequests.IgnoreQueryFilters()
             .Where(r => r.ApprovedBusinessId == businessId)
-            .ExecuteUpdateAsync(s => s.SetProperty(r => r.ApprovedBusinessId, (Guid?)null), ct);
+            .ExecuteDeleteAsync(ct);
 
         await db.Businesses.IgnoreQueryFilters()
             .Where(b => b.Id == businessId)

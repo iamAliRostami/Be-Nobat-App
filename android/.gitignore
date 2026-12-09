@@ -34,3 +34,5 @@ app/be-nobat-android.zip
 /docs/reels
 /docs/mockups
 /docs/store_mock_videos
+# Generated Kotlin compiler sessions and error logs
+/.kotlin/

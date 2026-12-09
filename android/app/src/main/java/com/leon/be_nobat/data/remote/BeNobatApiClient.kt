@@ -563,6 +563,10 @@ class BeNobatApiClient(
     suspend inline fun <reified T> adminSetAppointmentStatus(id: String, body: JsonObject): Result<T> =
         put("/admin/appointments/$id/status", body)
 
+    /** POST /admin/appointments/{id}/move */
+    suspend inline fun <reified T> adminMoveAppointment(id: String, body: JsonObject): Result<T> =
+        post("/admin/appointments/$id/move", body)
+
     /** POST /admin/appointments/walk-in */
     suspend inline fun <reified T> adminCreateWalkInAppointment(body: JsonObject): Result<T> =
         post("/admin/appointments/walk-in", body)

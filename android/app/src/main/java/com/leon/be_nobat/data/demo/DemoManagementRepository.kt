@@ -1222,17 +1222,55 @@ class DemoManagementRepository(private val dataStore: DemoDataStore, private val
         }
     }
 
+    override suspend fun moveAppointment(id: String, input: com.leon.be_nobat.domain.model.ManagementMoveAppointmentInput): Result<ManagementAppointment> = runCatching {
+        simulateNetworkDelay()
+        requireActor(false)
+        update { s ->
+            val appt = s.appointments.firstOrNull { it.id == id } ?: error("نوبت یافت نشد.")
+            val durationA = ((JalaliDateHelper.parseIsoToCalendar(appt.endsAt)?.timeInMillis ?: 0L) -
+                (JalaliDateHelper.parseIsoToCalendar(appt.startsAt)?.timeInMillis ?: 0L)).coerceAtLeast(15 * 60_000L)
+            val swapId = input.swapWithAppointmentId?.takeIf { it.isNotBlank() }
+            if (swapId != null) {
+                val other = s.appointments.firstOrNull { it.id == swapId } ?: error("نوبت مقصد یافت نشد.")
+                val durationB = ((JalaliDateHelper.parseIsoToCalendar(other.endsAt)?.timeInMillis ?: 0L) -
+                    (JalaliDateHelper.parseIsoToCalendar(other.startsAt)?.timeInMillis ?: 0L)).coerceAtLeast(15 * 60_000L)
+                val newACal = JalaliDateHelper.parseIsoToCalendar(other.startsAt) ?: java.util.Calendar.getInstance()
+                val newAEnd = JalaliDateHelper.formatCalendarToIso(java.util.Calendar.getInstance().apply { timeInMillis = newACal.timeInMillis + durationA })
+                val newBCal = JalaliDateHelper.parseIsoToCalendar(appt.startsAt) ?: java.util.Calendar.getInstance()
+                val newBEnd = JalaliDateHelper.formatCalendarToIso(java.util.Calendar.getInstance().apply { timeInMillis = newBCal.timeInMillis + durationB })
+                val updatedA = appt.copy(startsAt = other.startsAt, endsAt = newAEnd)
+                val updatedB = other.copy(startsAt = appt.startsAt, endsAt = newBEnd)
+                s.copy(appointments = s.appointments.map {
+                    when (it.id) {
+                        updatedA.id -> updatedA
+                        updatedB.id -> updatedB
+                        else -> it
+                    }
+                }) to updatedA
+            } else {
+                val startCal = JalaliDateHelper.parseIsoToCalendar(input.targetStartsAt) ?: java.util.Calendar.getInstance()
+                val endIso = JalaliDateHelper.formatCalendarToIso(java.util.Calendar.getInstance().apply { timeInMillis = startCal.timeInMillis + durationA })
+                val updated = appt.copy(startsAt = input.targetStartsAt, endsAt = endIso)
+                s.copy(appointments = s.appointments.map { if (it.id == id) updated else it }) to updated
+            }
+        }
+    }
+
     override suspend fun createWalkInAppointment(input: com.leon.be_nobat.domain.model.ManagementWalkInInput): Result<ManagementAppointment> = runCatching {
         simulateNetworkDelay()
         requireActor(false)
         update { s ->
             val branch = s.branches.firstOrNull { it.id == input.branchId } ?: error("شعبه یافت نشد.")
-            val service = s.services.firstOrNull { it.id == input.serviceId } ?: error("خدمت یافت نشد.")
+            val requestedIds = input.serviceIds.ifEmpty { listOfNotNull(input.serviceId) }.distinct()
+            val selectedServices = requestedIds.mapNotNull { sid -> s.services.firstOrNull { it.id == sid } }
+            if (selectedServices.isEmpty()) error("خدمت یافت نشد.")
             val resource = input.resourceId?.let { rid -> s.resources.firstOrNull { it.id == rid } }
             val id = demoId()
+            val totalDurationMinutes = selectedServices.sumOf { it.durationMinutes }
+            val totalPrice = selectedServices.sumOf { it.price }
             val startCal = JalaliDateHelper.parseIsoToCalendar(input.startsAt) ?: java.util.Calendar.getInstance()
             val endCal = java.util.Calendar.getInstance().apply {
-                timeInMillis = startCal.timeInMillis + service.durationMinutes * 60 * 1000L
+                timeInMillis = startCal.timeInMillis + totalDurationMinutes * 60 * 1000L
             }
             val endsAtIso = JalaliDateHelper.formatCalendarToIso(endCal)
             val trackingCode = id.takeLast(8).uppercase()
@@ -1246,15 +1284,15 @@ class DemoManagementRepository(private val dataStore: DemoDataStore, private val
                 customerName = input.customerName?.ifBlank { "مشتری متفرقه" } ?: "مشتری متفرقه",
                 customerEmail = "",
                 customerPhoneNumber = input.phoneNumber,
-                serviceId = service.id,
-                serviceName = service.name,
-                serviceNames = listOf(service.name),
+                serviceId = selectedServices.first().id,
+                serviceName = selectedServices.joinToString("، ") { it.name },
+                serviceNames = selectedServices.map { it.name },
                 resourceId = resource?.id,
                 resourceName = resource?.name,
                 startsAt = input.startsAt,
                 endsAt = endsAtIso,
-                finalPrice = service.price,
-                currency = service.currency,
+                finalPrice = totalPrice,
+                currency = selectedServices.first().currency,
                 status = "Confirmed",
                 trackingCode = trackingCode,
                 customerNote = input.note ?: "مراجعه حضوری / متفرقه",

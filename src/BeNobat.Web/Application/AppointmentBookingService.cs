@@ -212,9 +212,11 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
         if (currencies.Count != 1) return new() { Failure = BookingFailure.ServiceUnavailable };
         var resources = await db.Resources.AsNoTracking().Where(x => x.BranchId == branchId && x.Kind == "staff"
             && (resourceId == null || x.Id == resourceId)).OrderBy(x => x.Name).ThenBy(x => x.Id).ToListAsync(cancellationToken);
-        var assignments = await db.ServiceResources.AsNoTracking().Where(x => ids.Contains(x.ServiceId))
+        var resourceIds = resources.Select(r => r.Id).ToArray();
+        var assignments = await db.ServiceResources.AsNoTracking().Where(x => ids.Contains(x.ServiceId) && resourceIds.Contains(x.ResourceId))
             .Select(x => new { x.ServiceId, x.ResourceId }).ToListAsync(cancellationToken);
-        resources = resources.Where(r => ids.All(s => assignments.Any(x => x.ResourceId == r.Id && x.ServiceId == s))).ToList();
+        var qualifications = assignments.Select(x => (x.ResourceId, x.ServiceId)).ToHashSet();
+        resources = resources.Where(r => ids.All(s => qualifications.Contains((r.Id, s)))).ToList();
         if (resources.Count == 0) return new()
         {
             Business = business,
@@ -254,6 +256,7 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
         var ids = resourceIds.ToList();
         // All weekly days are needed to distinguish an offday from an unconfigured schedule.
         var rules = await db.AvailabilityRules.AsNoTracking().Where(x => x.BusinessId == businessId
+            && (x.EffectiveDate == null || x.EffectiveDate == date)
             && (x.BranchId == null || x.BranchId == branch.Id)
             && (x.ResourceId == null || ids.Contains(x.ResourceId.Value)))
             .ToListAsync(cancellationToken);
@@ -262,6 +265,7 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
             && x.Status != AppointmentStatus.Cancelled && x.StartsAt < dayEnd && x.EndsAt > dayStart
             && (excludeAppointmentId == null || x.Id != excludeAppointmentId))
             .Select(x => new { x.ResourceId, x.StartsAt, x.EndsAt }).ToListAsync(cancellationToken);
+        var busyByResource = busy.ToLookup(x => x.ResourceId!.Value, x => (x.StartsAt, x.EndsAt));
         var strictMap = new Dictionary<Guid, List<DateTimeOffset>>();
         var flexibleMap = new Dictionary<Guid, Dictionary<DateTimeOffset, int>>();
         var allSlotsMap = new Dictionary<Guid, List<AvailabilityResolver.SlotInfo>>();
@@ -269,7 +273,7 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
         foreach (var id in ids)
         {
             var intervals = AvailabilityResolver.Resolve(rules, date, branch.Id, id, branch.OpenHour, branch.CloseHour);
-            var resourceBusy = busy.Where(x => x.ResourceId == id).Select(x => (x.StartsAt, x.EndsAt)).ToList();
+            var resourceBusy = busyByResource[id].ToList();
             var strict = AvailabilityResolver.Slots(intervals, date, branch.TimeZoneId, duration, BookingPolicy.SlotStepMinutes, resourceBusy, now);
             strictMap[id] = strict;
             flexibleMap[id] = AvailabilityResolver.FlexibleSlots(intervals, date, branch.TimeZoneId, duration,
