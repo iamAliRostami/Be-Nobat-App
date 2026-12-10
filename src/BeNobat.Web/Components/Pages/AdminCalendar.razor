@@ -488,18 +488,26 @@
                             @foreach (var slot in MoveDaySlots)
                             {
                                 var slotAppts = GetMoveAppointmentsForSlot(slot.Time);
+                                var isCurrent = IsMoveSlotCurrent(slot.Time);
                                 var isSelected = MoveTargetTime.Hour == slot.Time.Hour && MoveTargetTime.Minute == slot.Time.Minute;
+                                var slotLabel = isCurrent
+                                    ? (slotAppts.Count > 0 ? $"زمان فعلی ({string.Join("، ", slotAppts.Select(CustomerName))})" : "زمان فعلی")
+                                    : (slotAppts.Count > 0 ? string.Join("، ", slotAppts.Select(CustomerName)) : (slot.IsActive ? "آزاد" : "غیرفعال"));
                                 <button type="button"
-                                        class="move-slot-chip @(isSelected ? "selected" : "") @(slotAppts.Count > 0 ? "busy" : "free") @(!slot.IsActive ? "inactive" : "")"
+                                        class="move-slot-chip @(isSelected ? "selected" : "") @(isCurrent ? "current" : slotAppts.Count > 0 ? "busy" : "free") @(!slot.IsActive ? "inactive" : "")"
                                         @onclick="() => SelectMoveSlot(slot.Time)">
                                     <strong>@LocalizedDate.LocalizeDigits(slot.Time.ToString("HH:mm"), UiLocale.Language)</strong>
-                                    <span data-i18n-skip>@(slotAppts.Count > 0 ? string.Join("، ", slotAppts.Select(CustomerName)) : (slot.IsActive ? "آزاد" : "غیرفعال"))</span>
+                                    <span data-i18n-skip>@slotLabel</span>
                                 </button>
                             }
                         </div>
                     </div>
                 }
-                @if (MoveConflictingAppointments.Count > 0)
+                @if (IsMoveSameAsCurrent)
+                {
+                    <small class="form-hint" style="display:block; margin-top:8px;">این نوبت هم‌اکنون در همین زمان ثبت شده است؛ برای جابجایی، تاریخ یا ساعت دیگری را انتخاب کنید.</small>
+                }
+                else if (MoveConflictingAppointments.Count > 0)
                 {
                     <div class="move-conflict-box">
                         <div class="move-conflict-title">
@@ -535,7 +543,7 @@
                 }
             </div>
             <footer class="modal-footer">
-                <button type="button" class="primary-button" @onclick="SubmitMoveAsync" disabled="@SubmittingMove">
+                <button type="button" class="primary-button" @onclick="SubmitMoveAsync" disabled="@(SubmittingMove || IsMoveSameAsCurrent)">
                     @(SubmittingMove ? "در حال جابجایی..." : "ثبت جابجایی")
                 </button>
                 <button type="button" class="action-secondary" @onclick="CloseMoveDialog">انصراف</button>
@@ -597,11 +605,13 @@
             var branch = MovingAppointment.Branch;
             var (dayStart, dayEnd) = BranchClock.DayWindow(MoveTargetDate, branch.TimeZoneId);
 
+            var movingResourceId = MovingAppointment.ResourceId;
             MoveDayAppointments = await db.Appointments.AsNoTracking()
                 .Where(a => a.Id != MovingAppointment.Id &&
                             a.DeletedAt == null &&
                             a.BranchId == branch.Id &&
                             (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed) &&
+                            (movingResourceId == null || a.ResourceId == null || a.ResourceId == movingResourceId) &&
                             a.StartsAt >= dayStart && a.StartsAt < dayEnd)
                 .OrderBy(a => a.StartsAt)
                 .Select(MoveCalendarRow.Projection)
@@ -622,6 +632,10 @@
             var intervals = AvailabilityResolver.MergeIntervals(
                 resourceIds.SelectMany(id => AvailabilityResolver.Resolve(rules, MoveTargetDate, branch.Id, id, branch.OpenHour, branch.CloseHour)));
             var apptStarts = MoveDayAppointments.Select(a => BranchClock.LocalTime(a.StartsAt, branch.TimeZoneId));
+            if (MoveTargetDate == BranchClock.LocalDate(MovingAppointment.StartsAt, branch.TimeZoneId))
+            {
+                apptStarts = apptStarts.Append(BranchClock.LocalTime(MovingAppointment.StartsAt, branch.TimeZoneId));
+            }
             MoveDaySlots = AvailabilityResolver.GridSlots(intervals, apptStarts).ToList();
             UpdateMoveConflicts();
         }
@@ -633,15 +647,26 @@
         }
     }
 
+    private bool IsMoveSameAsCurrent =>
+        MovingAppointment is not null &&
+        BranchClock.FromLocal(MoveTargetDate, MoveTargetTime, MovingAppointment.Branch.TimeZoneId).ToUniversalTime() == MovingAppointment.StartsAt;
+
+    private bool IsMoveSlotCurrent(TimeOnly slot)
+    {
+        if (MovingAppointment is null) return false;
+        var tz = MovingAppointment.Branch.TimeZoneId;
+        if (MoveTargetDate != BranchClock.LocalDate(MovingAppointment.StartsAt, tz)) return false;
+        var currentTime = BranchClock.LocalTime(MovingAppointment.StartsAt, tz);
+        return currentTime.Hour == slot.Hour && currentTime.Minute >= slot.Minute && currentTime.Minute < slot.Minute + 30;
+    }
+
     private List<MoveCalendarRow> GetMoveAppointmentsForSlot(TimeOnly slot)
     {
         if (MovingAppointment is null) return [];
         var tz = MovingAppointment.Branch.TimeZoneId;
-        return MoveDayAppointments.Where(a =>
-        {
-            var t = BranchClock.LocalTime(a.StartsAt, tz);
-            return t.Hour == slot.Hour && t.Minute >= slot.Minute && t.Minute < slot.Minute + 30;
-        }).ToList();
+        var slotStart = BranchClock.FromLocal(MoveTargetDate, slot, tz).ToUniversalTime();
+        var slotEnd = slotStart.AddMinutes(30);
+        return MoveDayAppointments.Where(a => a.StartsAt < slotEnd && a.EndsAt > slotStart).ToList();
     }
 
     private void SelectMoveSlot(TimeOnly slotTime)
@@ -652,7 +677,7 @@
 
     private void UpdateMoveConflicts()
     {
-        if (MovingAppointment is null)
+        if (MovingAppointment is null || IsMoveSameAsCurrent)
         {
             MoveConflictingAppointments = [];
             return;
@@ -681,6 +706,11 @@
     private async Task SubmitMoveAsync()
     {
         if (MovingAppointment is null) return;
+        if (IsMoveSameAsCurrent)
+        {
+            MoveError = "زمان انتخاب‌شده با زمان فعلی نوبت یکسان است.";
+            return;
+        }
         SubmittingMove = true;
         MoveError = null;
         try
@@ -732,10 +762,15 @@
 
     private List<Appointment> GetAppointmentsForSlot(TimeOnly slot)
     {
+        var idx = DaySlots.FindIndex(s => s.Time == slot);
+        var nextSlot = idx >= 0 && idx + 1 < DaySlots.Count
+            ? DaySlots[idx + 1].Time
+            : slot.AddMinutes(30);
+        var endBound = nextSlot > slot ? nextSlot : AvailabilityResolver.EndOfDay;
         return DayAppointments.Where(a =>
         {
             var localTime = BranchClock.LocalTime(a.StartsAt, a.Branch.TimeZoneId);
-            return localTime.Hour == slot.Hour && localTime.Minute >= slot.Minute && localTime.Minute < slot.Minute + 30;
+            return localTime >= slot && localTime < endBound;
         }).ToList();
     }
 
@@ -1261,8 +1296,19 @@
                     }
                 }
                 DayActiveIntervals = AvailabilityResolver.MergeIntervals(intervals);
+                var activeAppointments = dayAppointments
+                    .Where(a => a.Status != AppointmentStatus.Cancelled)
+                    .Select(a =>
+                    {
+                        var startLocal = BranchClock.LocalTime(a.StartsAt, a.Branch.TimeZoneId);
+                        var endDate = BranchClock.LocalDate(a.EndsAt, a.Branch.TimeZoneId);
+                        var endLocal = endDate > SelectedDate
+                            ? AvailabilityResolver.EndOfDay
+                            : BranchClock.LocalTime(a.EndsAt, a.Branch.TimeZoneId);
+                        return (Start: startLocal, End: endLocal);
+                    });
                 var appointmentStarts = dayAppointments.Select(a => BranchClock.LocalTime(a.StartsAt, a.Branch.TimeZoneId));
-                DaySlots = AvailabilityResolver.GridSlots(DayActiveIntervals, appointmentStarts);
+                DaySlots = AvailabilityResolver.GridSlots(DayActiveIntervals, activeAppointments, appointmentStarts);
             }
             else
             {

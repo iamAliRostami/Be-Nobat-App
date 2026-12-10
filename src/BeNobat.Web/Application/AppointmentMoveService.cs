@@ -44,6 +44,12 @@ public static class AppointmentMoveService
             if (other.Status is not (AppointmentStatus.Pending or AppointmentStatus.Confirmed))
                 return new MoveAppointmentResult(false, "نوبت مقصد باید در وضعیت در انتظار یا تأییدشده باشد.", 409);
 
+            if (other.BranchId != appt.BranchId)
+                return new MoveAppointmentResult(false, "امکان جابجایی دو نوبت از شعبه‌های متفاوت وجود ندارد.", 400);
+
+            if (other.StartsAt == appt.StartsAt)
+                return new MoveAppointmentResult(false, "دو نوبت هم‌اکنون در یک زمان هستند و نیازی به تعویض زمان ندارند.", 400);
+
             var durationB = Math.Max(15, (int)Math.Round((other.EndsAt - other.StartsAt).TotalMinutes));
             var oldAStart = appt.StartsAt;
             var oldBStart = other.StartsAt;
@@ -79,6 +85,9 @@ public static class AppointmentMoveService
         }
 
         var newStart = targetStartsAt.ToUniversalTime();
+        if (newStart == appt.StartsAt)
+            return new MoveAppointmentResult(false, "زمان انتخاب‌شده با زمان فعلی نوبت یکسان است.", 400);
+
         var newEnd = newStart.AddMinutes(durationA);
 
         if (!allowOverlap)

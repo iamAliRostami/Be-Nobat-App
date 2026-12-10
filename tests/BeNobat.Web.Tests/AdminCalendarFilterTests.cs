@@ -348,6 +348,52 @@ public sealed class AdminCalendarFilterTests
         });
     }
 
+    [Fact]
+    public void Slots_and_AllSlots_start_next_slot_from_end_of_short_appointment()
+    {
+        var date = new DateOnly(2026, 12, 15);
+        var zoneId = "Asia/Tehran";
+        var zone = BranchClock.Zone(zoneId);
+        var intervals = new[] { new TimeInterval(new TimeOnly(10, 0), new TimeOnly(12, 0)) };
+        var apptStart = new DateTimeOffset(date.ToDateTime(new TimeOnly(10, 0)), zone.GetUtcOffset(date.ToDateTime(new TimeOnly(10, 0))));
+        var busy = new[] { (apptStart, apptStart.AddMinutes(20)) };
+        var nowUtc = apptStart.AddHours(-3);
+
+        var available = AvailabilityResolver.Slots(intervals, date, zoneId, TimeSpan.FromMinutes(20), 30, busy, nowUtc);
+        var all = AvailabilityResolver.AllSlots(intervals, date, zoneId, TimeSpan.FromMinutes(20), 30, busy, nowUtc);
+
+        Assert.Equal(new TimeOnly(10, 20), BranchClock.LocalTime(available[0], zoneId));
+        Assert.Equal(new TimeOnly(10, 50), BranchClock.LocalTime(available[1], zoneId));
+        Assert.Equal("Booked", all[0].Status);
+        Assert.Equal(new TimeOnly(10, 0), BranchClock.LocalTime(all[0].StartsAt, zoneId));
+        Assert.Equal("Available", all[1].Status);
+        Assert.Equal(new TimeOnly(10, 20), BranchClock.LocalTime(all[1].StartsAt, zoneId));
+    }
+
+    [Fact]
+    public void GridSlots_starts_next_slot_from_end_of_active_appointments()
+    {
+        var intervals = new[] { new TimeInterval(new TimeOnly(10, 0), new TimeOnly(13, 0)) };
+        var active = new[]
+        {
+            (new TimeOnly(10, 0), new TimeOnly(10, 20)),
+            (new TimeOnly(10, 50), new TimeOnly(11, 30)),
+        };
+
+        var slots = AvailabilityResolver.GridSlots(intervals, active, [new TimeOnly(10, 0), new TimeOnly(10, 50)]);
+
+        Assert.Equal(
+            [
+                new TimeOnly(10, 0),
+                new TimeOnly(10, 20),
+                new TimeOnly(10, 50),
+                new TimeOnly(11, 30),
+                new TimeOnly(12, 0),
+                new TimeOnly(12, 30),
+            ],
+            slots.Select(s => s.Time).ToArray());
+    }
+
     private static IQueryable<Appointment> Filter(AdminCalendar component, IQueryable<Appointment> query) =>
         (IQueryable<Appointment>)typeof(AdminCalendar).GetMethod("FilterAppointments", PrivateInstance)!
             .Invoke(component, new object[] { query })!;

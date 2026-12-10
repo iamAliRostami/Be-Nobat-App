@@ -2568,6 +2568,11 @@ html[data-theme="dark"] .slot-details-dialog .modal-footer .btn-walkin:hover {
     background: rgba(245, 158, 11, 0.06);
 }
 
+.walkin-form-modal .modal-body .move-slot-chip.current {
+    border-color: rgba(14, 91, 82, 0.45);
+    background: rgba(14, 91, 82, 0.06);
+}
+
 .walkin-form-modal .modal-body .move-slot-chip.selected {
     border-color: var(--primary, #0e5b52);
     background: rgba(14, 91, 82, 0.1);
@@ -2740,6 +2745,11 @@ html[data-theme="dark"] .slot-details-dialog .modal-footer .btn-walkin:hover {
     background: rgba(245, 158, 11, 0.06);
 }
 
+.walkin-form-modal .modal-body .move-slot-chip.current {
+    border-color: rgba(14, 91, 82, 0.45);
+    background: rgba(14, 91, 82, 0.06);
+}
+
 .walkin-form-modal .modal-body .move-slot-chip.selected {
     border-color: var(--primary, #0e5b52);
     background: rgba(14, 91, 82, 0.1);
@@ -2909,6 +2919,11 @@ html[data-theme="dark"] .walkin-form-modal .modal-body .move-slot-chip {
 html[data-theme="dark"] .walkin-form-modal .modal-body .move-slot-chip.busy {
     background: rgba(245, 158, 11, 0.14) !important;
     border-color: rgba(245, 158, 11, 0.4) !important;
+}
+
+html[data-theme="dark"] .walkin-form-modal .modal-body .move-slot-chip.current {
+    background: rgba(45, 212, 191, 0.12) !important;
+    border-color: rgba(45, 212, 191, 0.45) !important;
 }
 
 html[data-theme="dark"] .walkin-form-modal .modal-body .move-slot-chip.selected {

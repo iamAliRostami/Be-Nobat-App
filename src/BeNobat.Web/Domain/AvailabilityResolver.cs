@@ -134,6 +134,86 @@ public static class AvailabilityResolver
     }
 
     /// <summary>
+    /// اسلات‌های تقویم مدیریت را با در نظر گرفتن پایان نوبت‌های فعال می‌سازد تا پس از پایان هر نوبت
+    /// (مثلاً نوبت ۲۰ دقیقه‌ای)، اسلات بعدی بلافاصله از زمان پایان همان نوبت شروع شود.
+    /// </summary>
+    public static List<CalendarGridSlot> GridSlots(
+        IEnumerable<TimeInterval> activeIntervals,
+        IEnumerable<(TimeOnly Start, TimeOnly End)> activeAppointments,
+        IEnumerable<TimeOnly> allAppointmentStarts,
+        int stepMinutes = 30)
+    {
+        var step = Math.Clamp(stepMinutes, 5, 60);
+        var ranges = Merge(activeIntervals)
+            .Select(i => (
+                Start: i.Start.Hour * 60 + i.Start.Minute,
+                End: IsEndOfDay(i.End) ? 1440 : i.End.Hour * 60 + i.End.Minute + (i.End.Second > 0 ? 1 : 0)))
+            .Where(r => r.Start < r.End)
+            .ToList();
+
+        var activeSpans = activeAppointments
+            .Select(a => (
+                Start: a.Start.Hour * 60 + a.Start.Minute,
+                End: IsEndOfDay(a.End) ? 1440 : a.End.Hour * 60 + a.End.Minute))
+            .Where(a => a.Start < a.End)
+            .OrderBy(a => a.Start)
+            .ToList();
+
+        var allStarts = allAppointmentStarts
+            .Select(t => t.Hour * 60 + t.Minute)
+            .OrderBy(x => x)
+            .ToList();
+
+        if (ranges.Count == 0 && allStarts.Count == 0)
+            return [];
+
+        if (ranges.Count == 0)
+        {
+            var offdayBuckets = allStarts.Select(m => (m / step) * step).Distinct().OrderBy(x => x);
+            return offdayBuckets.Select(b => new CalendarGridSlot(new TimeOnly(b / 60, b % 60), false)).ToList();
+        }
+
+        var minActiveStart = (ranges[0].Start / step) * step;
+        var maxActiveEnd = ranges[^1].End;
+        var minApptStart = allStarts.Count > 0 ? (allStarts[0] / step) * step : minActiveStart;
+        var maxApptEnd = activeSpans.Count > 0
+            ? activeSpans.Max(a => a.End)
+            : (allStarts.Count > 0 ? allStarts[^1] + step : maxActiveEnd);
+
+        var minSpan = Math.Min(minActiveStart, minApptStart);
+        var maxSpan = Math.Max(maxActiveEnd, maxApptEnd);
+
+        var slots = new List<CalendarGridSlot>();
+        var startMin = minSpan;
+        while (startMin < 1440)
+        {
+            var overlapping = activeSpans.Where(a => a.Start <= startMin && a.End > startMin).ToList();
+            int nextMin;
+            if (overlapping.Count > 0)
+            {
+                nextMin = Math.Min(1440, Math.Max(startMin + 1, overlapping.Max(a => a.End)));
+            }
+            else
+            {
+                var upcoming = activeSpans.FirstOrDefault(a => a.Start > startMin && a.Start < startMin + step);
+                nextMin = upcoming.Start > startMin ? upcoming.Start : Math.Min(1440, startMin + step);
+            }
+
+            var endMin = Math.Min(1440, nextMin);
+            var inActive = ranges.Any(r => startMin < r.End && endMin > r.Start);
+            var hasAppt = overlapping.Count > 0 || allStarts.Any(s => s >= startMin && s < endMin);
+            if (!inActive && !hasAppt && startMin >= maxSpan) break;
+            if (inActive || hasAppt || (startMin >= minActiveStart && startMin < maxActiveEnd))
+            {
+                slots.Add(new CalendarGridSlot(new TimeOnly(startMin / 60, startMin % 60), inActive));
+            }
+            if (nextMin <= startMin) break;
+            startMin = nextMin;
+        }
+        return slots;
+    }
+
+    /// <summary>
     /// فاصله‌های بسته بین اولین و آخرین زمانِ روز را به صورت اسلات غیرفعال پر می‌کند.
     /// </summary>
     public static List<SlotInfo> FillInactiveGaps(IReadOnlyList<SlotInfo> slots, TimeSpan duration, int stepMinutes = 30)
@@ -216,18 +296,37 @@ public static class AvailabilityResolver
             var from = date.ToDateTime(interval.Start, DateTimeKind.Unspecified);
             var to = IsEndOfDay(interval.End) ? date.AddDays(1).ToDateTime(TimeOnly.MinValue) : date.ToDateTime(interval.End);
 
-            for (var local = from; local < to; local = local.AddMinutes(step))
+            var local = from;
+            while (local < to)
             {
+                DateTimeOffset? nextLocalAdvanceUtc = null;
                 foreach (var start in BranchClock.LocalInstants(local, zone))
                 {
                     if (!seen.Add(start)) continue;
                     var end = start + duration;
                     if (!openUtc.Any(x => x.Start <= start && end <= x.End)) continue;
-                    var isBooked = busyList.Any(b => BookingPolicy.Overlaps(start, end, b.Start, b.End));
+                    var overlapping = busyList.Where(b => BookingPolicy.Overlaps(start, end, b.Start, b.End)).ToList();
+                    var isBooked = overlapping.Count > 0;
                     var isTooSoon = !BookingPolicy.IsBookable(start, nowUtc);
                     var isAvailable = !isBooked && !isTooSoon;
                     var status = isBooked ? "Booked" : isTooSoon ? "Unavailable" : "Available";
                     result.Add(new SlotInfo(start, end, isAvailable, status));
+                    if (isBooked)
+                    {
+                        var maxEnd = overlapping.Max(b => b.End);
+                        if (nextLocalAdvanceUtc is null || maxEnd > nextLocalAdvanceUtc.Value)
+                            nextLocalAdvanceUtc = maxEnd;
+                    }
+                }
+
+                if (nextLocalAdvanceUtc is DateTimeOffset busyEndUtc)
+                {
+                    var busyEndLocal = TimeZoneInfo.ConvertTime(busyEndUtc, zone).DateTime;
+                    local = busyEndLocal > local ? busyEndLocal : local.AddMinutes(step);
+                }
+                else
+                {
+                    local = local.AddMinutes(step);
                 }
             }
         }
@@ -261,15 +360,34 @@ public static class AvailabilityResolver
             var to = IsEndOfDay(interval.End) ? date.AddDays(1).ToDateTime(TimeOnly.MinValue) : date.ToDateTime(interval.End);
 
             // Iterate wall-clock starts: skip the spring gap and offer both occurrences of a repeated hour.
-            for (var local = from; local < to; local = local.AddMinutes(step))
+            var local = from;
+            while (local < to)
             {
+                DateTimeOffset? nextLocalAdvanceUtc = null;
                 foreach (var start in BranchClock.LocalInstants(local, zone))
                 {
                     var end = start + duration;
                     if (!openUtc.Any(x => x.Start <= start && end <= x.End)) continue;
+                    var overlapping = busyList.Where(b => BookingPolicy.Overlaps(start, end, b.Start, b.End)).ToList();
+                    if (overlapping.Count > 0)
+                    {
+                        var maxEnd = overlapping.Max(b => b.End);
+                        if (nextLocalAdvanceUtc is null || maxEnd > nextLocalAdvanceUtc.Value)
+                            nextLocalAdvanceUtc = maxEnd;
+                        continue;
+                    }
                     if (!BookingPolicy.IsBookable(start, nowUtc)) continue;
-                    if (busyList.Any(b => BookingPolicy.Overlaps(start, end, b.Start, b.End))) continue;
                     result.Add(start);
+                }
+
+                if (nextLocalAdvanceUtc is DateTimeOffset busyEndUtc)
+                {
+                    var busyEndLocal = TimeZoneInfo.ConvertTime(busyEndUtc, zone).DateTime;
+                    local = busyEndLocal > local ? busyEndLocal : local.AddMinutes(step);
+                }
+                else
+                {
+                    local = local.AddMinutes(step);
                 }
             }
         }
