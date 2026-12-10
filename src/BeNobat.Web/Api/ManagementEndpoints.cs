@@ -110,6 +110,7 @@ public static class ManagementEndpoints
         platform.MapGet("/businesses/{id:guid}", GetPlatformBusiness);
         platform.MapPost("/businesses", CreateBusiness);
         platform.MapPut("/businesses/{id:guid}", UpdatePlatformBusiness);
+        platform.MapPut("/businesses/{id:guid}/plan", AdjustBusinessPlan);
         platform.MapPut("/businesses/{id:guid}/active", SetBusinessActive);
         platform.MapDelete("/businesses/{id:guid}", DeleteBusiness);
         platform.MapGet("/catalog", ListCatalog);
@@ -579,6 +580,97 @@ public static class ManagementEndpoints
     }
 
     private static Task<IResult> UpdatePlatformBusiness(Guid id, ManagementBusinessInput input, AppDbContext db, CancellationToken ct) => SaveBusiness(id, input, db, true, ct);
+
+    private static string? NormalizePlanType(string? planType) => planType?.Trim() switch
+    {
+        "Trial7Days" => "Trial7Days",
+        "Monthly" => "Monthly",
+        "Quarterly" or "3Months" => "Quarterly",
+        "SemiAnnual" or "6Months" => "SemiAnnual",
+        "Annual" or "12Months" => "Annual",
+        _ => null
+    };
+
+    private static DateTimeOffset AddPlanDuration(DateTimeOffset start, string? planType) => planType switch
+    {
+        "Trial7Days" => start.AddDays(7),
+        "Quarterly" => start.AddMonths(3),
+        "SemiAnnual" => start.AddMonths(6),
+        "Annual" => start.AddMonths(12),
+        _ => start.AddMonths(1)
+    };
+
+    private static async Task<IResult> AdjustBusinessPlan(Guid id, PlatformPlanAdjustInput input, AppDbContext db, CancellationToken ct)
+    {
+        var business = await db.Businesses.IgnoreQueryFilters()
+            .Include(b => b.Branches)
+            .FirstOrDefaultAsync(b => b.Id == id, ct);
+        if (business is null) return Missing();
+
+        string? normalizedPlan = null;
+        if (!string.IsNullOrWhiteSpace(input.PlanType))
+        {
+            normalizedPlan = NormalizePlanType(input.PlanType);
+            if (normalizedPlan is null) return Invalid("نوع پلن انتخاب‌شده نامعتبر است.");
+            business.PlanType = normalizedPlan;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var mode = (input.Mode ?? "set").Trim().ToLowerInvariant();
+        if (input.PlanStartedAt.HasValue)
+        {
+            business.PlanStartedAt = input.PlanStartedAt.Value;
+        }
+
+        switch (mode)
+        {
+            case "set":
+                if (input.PlanExpiresAt.HasValue)
+                {
+                    business.PlanExpiresAt = input.PlanExpiresAt.Value;
+                }
+                else if (normalizedPlan is null && !input.PlanStartedAt.HasValue)
+                {
+                    return Invalid("تاریخ پایان اشتراک یا نوع پلن باید مشخص شود.");
+                }
+                business.PlanStartedAt ??= now;
+                break;
+
+            case "from_now":
+                business.PlanStartedAt = input.PlanStartedAt ?? now;
+                business.PlanExpiresAt = AddPlanDuration(business.PlanStartedAt.Value, business.PlanType);
+                break;
+
+            case "from_start":
+                var start = input.PlanStartedAt ?? business.PlanStartedAt ?? now;
+                business.PlanStartedAt = start;
+                business.PlanExpiresAt = AddPlanDuration(start, business.PlanType);
+                break;
+
+            case "adjust":
+                if (input.DeltaMonths is < -120 or > 120 || input.DeltaDays is < -3650 or > 3650)
+                    return Invalid("مقدار تغییر دوره خارج از بازه مجاز است.");
+                business.PlanStartedAt ??= now;
+                var baseDate = business.PlanExpiresAt ?? now;
+                business.PlanExpiresAt = baseDate.AddMonths(input.DeltaMonths).AddDays(input.DeltaDays);
+                break;
+
+            default:
+                return Invalid("حالت اصلاح پلن نامعتبر است.");
+        }
+
+        business.UpdatedAt = now;
+        foreach (var br in business.Branches.Where(b => b.DeletedAt == null))
+        {
+            br.PlanType = business.PlanType;
+            br.PlanStartedAt = business.PlanStartedAt;
+            br.PlanExpiresAt = business.PlanExpiresAt;
+            br.UpdatedAt = now;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(BusinessDto(business));
+    }
 
     private static async Task<IResult> SaveBusiness(Guid id, ManagementBusinessInput input, AppDbContext db, bool archived, CancellationToken ct)
     {
@@ -3450,6 +3542,13 @@ public sealed record BusinessRequestInput(string BusinessName, string Category =
 public sealed record BusinessRequestDto(Guid Id, Guid UserId, string UserName, string? UserEmail, string? UserPhone, string BusinessName, string Category, string City, string Description, string ContactPhone, string FirstBranchName, string FirstBranchAddress, RequestedBranchDto[] AdditionalBranches, decimal BasePrice, decimal ExtraBranchPrice, int TotalBranchesCount, decimal TotalFee, bool HasReceipt, string? ReceiptTrackingCode, DateTimeOffset? ReceiptUploadedAt, string Status, string? ReviewNote, Guid? ApprovedBusinessId, DateTimeOffset CreatedAt, string? ReceiptImageUrl = null, string PlanType = "Trial7Days", int PlanDurationMonths = 0, int DiscountPercent = 0);
 public sealed record ReviewBusinessRequestInput(string? Note = null);
 public sealed record ApproveBusinessRequestInput(string? PlanType = null);
+public sealed record PlatformPlanAdjustInput(
+    string? PlanType = null,
+    string Mode = "set",
+    DateTimeOffset? PlanStartedAt = null,
+    DateTimeOffset? PlanExpiresAt = null,
+    int DeltaMonths = 0,
+    int DeltaDays = 0);
 public sealed record ContactMessageReadInput(bool IsRead = true);
 public sealed record ContactMessageReplyInput(string Reply);
 public sealed record AnnouncementCreateInput(string Title, string Content, string Priority = "Normal", Guid? TargetUserId = null);

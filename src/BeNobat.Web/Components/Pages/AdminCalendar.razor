@@ -428,9 +428,12 @@
                         <span>برای این روز بازه کاری فعالی تعریف نشده است.</span>
                     }
                 </small>
-                <label>ارائه‌دهنده / کارمند (اختیاری)
-                    <select @bind="WalkIn.ResourceId" @bind:after="OnWalkInContextChanged">
-                        <option value="">بدون کارمند خاص</option>
+                <label>ارائه‌دهنده / کارمند @(AvailableBranchResources.Count > 0 ? "*" : "")
+                    <select @bind="WalkIn.ResourceId" @bind:after="OnWalkInContextChanged" disabled="@(AvailableBranchResources.Count == 0)">
+                        @if (AvailableBranchResources.Count == 0)
+                        {
+                            <option value="">بدون ارائه‌دهنده (شعبه بدون کارمند)</option>
+                        }
                         @foreach (var r in AvailableBranchResources)
                         {
                             <option value="@r.Id">@r.Name</option>
@@ -921,7 +924,9 @@
                 .OrderBy(r => r.Name)
                 .ToListAsync(token);
             AvailableBranchResources = resources;
-            WalkIn.ResourceId = null;
+            WalkIn.ResourceId = Guid.TryParse(ResourceFilter, out var activeResId) && resources.Any(r => r.Id == activeResId)
+                ? activeResId
+                : resources.FirstOrDefault()?.Id;
         }
         catch { }
     }
@@ -931,6 +936,11 @@
         if (WalkIn.BranchId == Guid.Empty || WalkIn.ServiceIds.Count == 0)
         {
             WalkInError = "لطفاً شعبه و حداقل یک نوع خدمت را انتخاب کنید.";
+            return;
+        }
+        if (AvailableBranchResources.Count > 0 && WalkIn.ResourceId is null)
+        {
+            WalkInError = "لطفاً ارائه‌دهنده / کارمند را انتخاب کنید.";
             return;
         }
 

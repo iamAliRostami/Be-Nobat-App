@@ -36,11 +36,11 @@
         @foreach (var item in Filtered)
         {
             <div @key="item.Id">
-                <span><i class="purple">▤</i><b><a class="entity-link" href="@($"/platform?businessId={item.Id}")" data-i18n-skip>@item.Name</a><small><a class="entity-link" href="@($"/platform?category={Uri.EscapeDataString(item.Category)}")">@item.Category</a> · /@item.Slug · @(item.RequiresApproval ? "نیازمند تأیید نوبت" : "تأیید خودکار")</small></b></span>
+                <span><i class="purple">▤</i><b><a class="entity-link" href="@($"/platform?businessId={item.Id}")" data-i18n-skip>@item.Name</a><small><a class="entity-link" href="@($"/platform?category={Uri.EscapeDataString(item.Category)}")">@item.Category</a> · /@item.Slug · @(item.RequiresApproval ? "نیازمند تأیید نوبت" : "تأیید خودکار")</small><small style="display:block;margin-top:2px;color:@(item.IsPlanExpired ? "#dc2626" : "#059669");">پلن: @FormatPlanName(item.PlanType) · @FormatPlanRemaining(item.PlanExpiresAt)</small></b></span>
                 <span><a class="entity-link" href="@($"/platform?city={Uri.EscapeDataString(item.City)}")">@item.City</a></span>
                 <span><a class="entity-link" href="@($"/admin/branches?businessId={item.Id}")">@item.Branches.Count@(item.Branches.Count == 0 ? " (بدون شعبه؛ در سایت نمایش داده نمی‌شود)" : "")</a></span>
                 <span><em class="status @(item.DeletedAt is null ? "confirmed" : "cancelled")">@(item.DeletedAt is null ? "فعال" : "تعلیق")</em></span>
-                <span class="inline-actions"><button type="button" class="action-secondary" @onclick="() => Edit(item)">ویرایش</button><button type="button" class="@(item.DeletedAt is null ? "action-danger" : "action-success")" @onclick="() => Toggle(item)">@(item.DeletedAt is null ? "تعلیق" : "فعال‌سازی")</button><button type="button" class="action-danger" @onclick="() => PromptDelete(item)">حذف</button></span>
+                <span class="inline-actions"><button type="button" class="action-secondary" @onclick="() => OpenPlanModal(item)">اصلاح پلن</button><button type="button" class="action-secondary" @onclick="() => Edit(item)">ویرایش</button><button type="button" class="@(item.DeletedAt is null ? "action-danger" : "action-success")" @onclick="() => Toggle(item)">@(item.DeletedAt is null ? "تعلیق" : "فعال‌سازی")</button><button type="button" class="action-danger" @onclick="() => PromptDelete(item)">حذف</button></span>
             </div>
         }
     </div>
@@ -234,6 +234,116 @@
     </div>
 }
 
+@if (PlanBusiness is not null)
+{
+    <div class="modal-backdrop" @onclick="ClosePlanModal">
+        <div class="form-modal" style="max-width:600px;" @onclick:stopPropagation>
+            <div class="modal-header">
+                <div>
+                    <h2>اصلاح پلن و اشتراک کسب‌وکار</h2>
+                    <p class="modal-subtitle">@PlanBusiness.Name</p>
+                </div>
+                <button type="button" class="close-button" aria-label="بستن پنجره" title="بستن" @onclick="ClosePlanModal">×</button>
+            </div>
+            <div class="modal-body">
+                <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:13px;line-height:1.8;">
+                    <div><b>وضعیت فعلی:</b> @FormatPlanName(PlanBusiness.PlanType) · <span style="color:@(PlanBusiness.IsPlanExpired ? "#dc2626" : "#059669");font-weight:600;">@FormatPlanRemaining(PlanBusiness.PlanExpiresAt)</span></div>
+                    <div><b>شروع فعلی:</b> @FormatJalaliDate(PlanBusiness.PlanStartedAt) · <b>پایان فعلی:</b> @FormatJalaliDate(PlanBusiness.PlanExpiresAt)</div>
+                </div>
+
+                <div class="form-grid">
+                    <label class="field-full">
+                        <span>نوع پلن</span>
+                        <select @bind="PlanForm.PlanType">
+                            <option value="Trial7Days">تست رایگان (۷ روز)</option>
+                            <option value="Monthly">۱ ماهه (عادی)</option>
+                            <option value="Quarterly">۳ ماهه</option>
+                            <option value="SemiAnnual">۶ ماهه</option>
+                            <option value="Annual">۱ ساله</option>
+                        </select>
+                    </label>
+                </div>
+
+                <div style="margin:12px 0;">
+                    <span style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">محاسبه خودکار پایان اشتراک بر اساس نوع پلن انتخابی:</span>
+                    <div style="display:flex;flex-wrap:wrap;gap:8px;">
+                        <button type="button" class="action-secondary" @onclick="RecalculatePlanFromToday">محاسبه از امروز</button>
+                        <button type="button" class="action-secondary" @onclick="RecalculatePlanFromStart">محاسبه از تاریخ شروع</button>
+                    </div>
+                </div>
+
+                <div style="margin:12px 0;">
+                    <span style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">کسر دوره (اصلاح تمدید اشتباهی):</span>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                        <button type="button" class="action-danger" @onclick="() => AdjustPlanDate(0, -7)">-۷ روز</button>
+                        <button type="button" class="action-danger" @onclick="() => AdjustPlanDate(-1, 0)">-۱ ماه</button>
+                        <button type="button" class="action-danger" @onclick="() => AdjustPlanDate(-3, 0)">-۳ ماه</button>
+                        <button type="button" class="action-danger" @onclick="() => AdjustPlanDate(-6, 0)">-۶ ماه</button>
+                        <button type="button" class="action-danger" @onclick="() => AdjustPlanDate(-12, 0)">-۱ سال</button>
+                    </div>
+                </div>
+
+                <div style="margin:12px 0;">
+                    <span style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px;">افزودن دوره:</span>
+                    <div style="display:flex;flex-wrap:wrap;gap:6px;">
+                        <button type="button" class="action-success" @onclick="() => AdjustPlanDate(0, 7)">+۷ روز</button>
+                        <button type="button" class="action-success" @onclick="() => AdjustPlanDate(1, 0)">+۱ ماه</button>
+                        <button type="button" class="action-success" @onclick="() => AdjustPlanDate(3, 0)">+۳ ماه</button>
+                        <button type="button" class="action-success" @onclick="() => AdjustPlanDate(6, 0)">+۶ ماه</button>
+                        <button type="button" class="action-success" @onclick="() => AdjustPlanDate(12, 0)">+۱ سال</button>
+                    </div>
+                </div>
+
+                <div style="margin:12px 0;display:flex;flex-wrap:wrap;gap:8px;align-items:end;">
+                    <label style="flex:1;min-width:110px;">
+                        <span style="font-size:12px;">تغییر دلخواه</span>
+                        <input type="number" min="1" max="3650" @bind="PlanForm.CustomAmount" />
+                    </label>
+                    <label style="flex:1;min-width:100px;">
+                        <span style="font-size:12px;">واحد</span>
+                        <select @bind="PlanForm.CustomUnit">
+                            <option value="months">ماه</option>
+                            <option value="days">روز</option>
+                        </select>
+                    </label>
+                    <button type="button" class="action-danger" @onclick="() => ApplyCustomDelta(-1)">کسر</button>
+                    <button type="button" class="action-success" @onclick="() => ApplyCustomDelta(1)">افزودن</button>
+                </div>
+
+                <div class="form-grid" style="margin-top:12px;">
+                    <label class="field-half">
+                        <span>تاریخ شروع اشتراک @(PlanForm.PlanStartedDate.HasValue ? $"({LocalizedDate.Format(DateOnly.FromDateTime(PlanForm.PlanStartedDate.Value), UiLocale.Language)})" : "")</span>
+                        <input type="date" dir="ltr" @bind="PlanForm.PlanStartedDate" />
+                    </label>
+                    <label class="field-half">
+                        <span>تاریخ پایان اشتراک @(PlanForm.PlanExpiresDate.HasValue ? $"({LocalizedDate.Format(DateOnly.FromDateTime(PlanForm.PlanExpiresDate.Value), UiLocale.Language)})" : "")</span>
+                        <input type="date" dir="ltr" @bind="PlanForm.PlanExpiresDate" />
+                    </label>
+                </div>
+
+                @if (PlanForm.PlanExpiresDate.HasValue)
+                {
+                    var previewExpiry = new DateTimeOffset(DateTime.SpecifyKind(PlanForm.PlanExpiresDate.Value.Date.AddHours(23).AddMinutes(59), DateTimeKind.Utc));
+                    <div style="margin-top:10px;padding:8px 12px;border-radius:8px;background:#ecfdf5;color:#065f46;font-size:13px;">
+                        <b>پیش‌نمایش نتیجه:</b> @FormatPlanName(PlanForm.PlanType) · پایان در @FormatJalaliDate(previewExpiry) (@FormatPlanRemaining(previewExpiry))
+                    </div>
+                }
+
+                @if (PlanError is not null)
+                {
+                    <div class="auth-error" role="alert" style="margin-top:10px;">@PlanError</div>
+                }
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="action-secondary" @onclick="ClosePlanModal">انصراف</button>
+                <button type="button" class="primary-button" disabled="@Saving" @onclick="SavePlan">
+                    @(Saving ? "در حال ذخیره..." : "ثبت اصلاح پلن")
+                </button>
+            </div>
+        </div>
+    </div>
+}
+
 @if (DeletingBusiness is not null)
 {
     <div class="modal-backdrop" @onclick="CancelDelete">
@@ -279,6 +389,9 @@
     private Guid? EditingId;
     private BusinessInput Form = new();
     private Business? DeletingBusiness;
+    private Business? PlanBusiness;
+    private PlanAdjustInput PlanForm = new();
+    private string? PlanError;
     private string? Error;
     private string? Message;
 
@@ -558,7 +671,23 @@
                     fallbackBiz.Twitter = string.IsNullOrWhiteSpace(Form.Twitter) ? null : Form.Twitter.Trim();
                     fallbackBiz.Aparat = string.IsNullOrWhiteSpace(Form.Aparat) ? null : Form.Aparat.Trim();
                     fallbackBiz.Website = string.IsNullOrWhiteSpace(Form.Website) ? null : Form.Website.Trim();
+                    fallbackBiz.PlanType = string.IsNullOrWhiteSpace(Form.PlanType) ? "Trial7Days" : Form.PlanType;
+                    fallbackBiz.PlanStartedAt ??= DateTimeOffset.UtcNow;
+                    if (Form.PlanExpiresDate.HasValue)
+                    {
+                        fallbackBiz.PlanExpiresAt = new DateTimeOffset(DateTime.SpecifyKind(Form.PlanExpiresDate.Value.Date.AddHours(23).AddMinutes(59), DateTimeKind.Utc));
+                    }
                     fallbackBiz.UpdatedAt = DateTimeOffset.UtcNow;
+                    var fallbackBranches = await fallbackDb.Branches.IgnoreQueryFilters()
+                        .Where(b => b.BusinessId == fallbackBiz.Id && b.DeletedAt == null)
+                        .ToListAsync();
+                    foreach (var br in fallbackBranches)
+                    {
+                        br.PlanType = fallbackBiz.PlanType;
+                        br.PlanStartedAt ??= fallbackBiz.PlanStartedAt;
+                        br.PlanExpiresAt = fallbackBiz.PlanExpiresAt;
+                        br.UpdatedAt = DateTimeOffset.UtcNow;
+                    }
                     await fallbackDb.SaveChangesAsync();
                     Message = "تغییرات با موفقیت ذخیره شد.";
                     Close();
@@ -647,6 +776,152 @@
     }
 
     private void Close() { ShowForm = false; Error = null; }
+
+    private void OpenPlanModal(Business x)
+    {
+        if (Saving) return;
+        PlanBusiness = x;
+        PlanError = null;
+        Error = Message = null;
+        PlanForm = new PlanAdjustInput
+        {
+            PlanType = string.IsNullOrWhiteSpace(x.PlanType) ? "Trial7Days" : x.PlanType,
+            PlanStartedDate = (x.PlanStartedAt ?? x.CreatedAt).UtcDateTime.Date,
+            PlanExpiresDate = (x.PlanExpiresAt ?? DateTimeOffset.UtcNow).UtcDateTime.Date,
+        };
+    }
+
+    private void ClosePlanModal()
+    {
+        PlanBusiness = null;
+        PlanError = null;
+    }
+
+    private void RecalculatePlanFromToday()
+    {
+        var today = DateTime.UtcNow.Date;
+        PlanForm.PlanStartedDate = today;
+        PlanForm.PlanExpiresDate = AddDurationToDate(today, PlanForm.PlanType);
+        PlanError = null;
+    }
+
+    private void RecalculatePlanFromStart()
+    {
+        var start = (PlanForm.PlanStartedDate ?? DateTime.UtcNow.Date).Date;
+        PlanForm.PlanStartedDate = start;
+        PlanForm.PlanExpiresDate = AddDurationToDate(start, PlanForm.PlanType);
+        PlanError = null;
+    }
+
+    private void AdjustPlanDate(int deltaMonths, int deltaDays)
+    {
+        var current = (PlanForm.PlanExpiresDate ?? DateTime.UtcNow.Date).Date;
+        PlanForm.PlanExpiresDate = current.AddMonths(deltaMonths).AddDays(deltaDays);
+        PlanError = null;
+    }
+
+    private void ApplyCustomDelta(int sign)
+    {
+        var amount = Math.Clamp(PlanForm.CustomAmount, 1, 3650) * sign;
+        if (PlanForm.CustomUnit == "days") AdjustPlanDate(0, amount);
+        else AdjustPlanDate(Math.Clamp(amount, -120, 120), 0);
+    }
+
+    private static DateTime AddDurationToDate(DateTime start, string planType) => planType switch
+    {
+        "Trial7Days" => start.AddDays(7),
+        "Monthly" => start.AddMonths(1),
+        "Quarterly" => start.AddMonths(3),
+        "SemiAnnual" => start.AddMonths(6),
+        "Annual" => start.AddMonths(12),
+        _ => start.AddMonths(1)
+    };
+
+    private static string FormatPlanName(string? planType) => planType switch
+    {
+        "Trial7Days" => "تست رایگان (۷ روز)",
+        "Monthly" => "۱ ماهه (عادی)",
+        "Quarterly" => "۳ ماهه",
+        "SemiAnnual" => "۶ ماهه",
+        "Annual" => "۱ ساله",
+        _ => "نامشخص"
+    };
+
+    private string FormatJalaliDate(DateTimeOffset? dt) =>
+        dt.HasValue ? LocalizedDate.Format(DateOnly.FromDateTime(dt.Value.UtcDateTime), UiLocale.Language) : "نامشخص";
+
+    private static string FormatPlanRemaining(DateTimeOffset? expiresAt)
+    {
+        if (!expiresAt.HasValue) return "بدون تاریخ پایان";
+        var days = (int)Math.Ceiling((expiresAt.Value - DateTimeOffset.UtcNow).TotalDays);
+        if (days < 0) return $"منقضی‌شده ({Math.Abs(days)} روز پیش)";
+        if (days == 0) return "امروز منقضی می‌شود";
+        return $"{days} روز مانده";
+    }
+
+    private async Task SavePlan()
+    {
+        if (PlanBusiness is null || Saving || !await EnsureAccess()) return;
+        if (!PlanForm.PlanExpiresDate.HasValue)
+        {
+            PlanError = "تاریخ پایان اشتراک را مشخص کنید.";
+            return;
+        }
+
+        Saving = true;
+        PlanError = null;
+        try
+        {
+            await using var db = await DbFactory.CreateDbContextAsync();
+            var business = await db.Businesses.IgnoreQueryFilters()
+                .Include(b => b.Branches)
+                .FirstOrDefaultAsync(b => b.Id == PlanBusiness.Id);
+            if (business is null)
+            {
+                PlanError = "کسب‌وکار پیدا نشد؛ فهرست را تازه کنید.";
+                return;
+            }
+
+            var now = DateTimeOffset.UtcNow;
+            var startDate = PlanForm.PlanStartedDate ?? business.PlanStartedAt?.UtcDateTime.Date ?? now.UtcDateTime.Date;
+            var expiryDate = PlanForm.PlanExpiresDate.Value.Date;
+
+            business.PlanType = string.IsNullOrWhiteSpace(PlanForm.PlanType) ? "Trial7Days" : PlanForm.PlanType;
+            business.PlanStartedAt = new DateTimeOffset(DateTime.SpecifyKind(startDate, DateTimeKind.Utc));
+            business.PlanExpiresAt = new DateTimeOffset(DateTime.SpecifyKind(expiryDate.AddHours(23).AddMinutes(59), DateTimeKind.Utc));
+            business.UpdatedAt = now;
+
+            foreach (var br in business.Branches.Where(b => b.DeletedAt == null))
+            {
+                br.PlanType = business.PlanType;
+                br.PlanStartedAt = business.PlanStartedAt;
+                br.PlanExpiresAt = business.PlanExpiresAt;
+                br.UpdatedAt = now;
+            }
+
+            await db.SaveChangesAsync();
+            Message = $"پلن کسب‌وکار «{business.Name}» به «{FormatPlanName(business.PlanType)}» تا تاریخ {FormatJalaliDate(business.PlanExpiresAt)} اصلاح شد.";
+            PlanBusiness = null;
+            await Load();
+        }
+        catch (Exception ex)
+        {
+            PlanError = "خطا در ذخیره اصلاح پلن: " + ex.Message;
+        }
+        finally
+        {
+            Saving = false;
+        }
+    }
+
+    private sealed class PlanAdjustInput
+    {
+        public string PlanType { get; set; } = "Trial7Days";
+        public DateTime? PlanStartedDate { get; set; }
+        public DateTime? PlanExpiresDate { get; set; }
+        public int CustomAmount { get; set; } = 1;
+        public string CustomUnit { get; set; } = "months";
+    }
 
     private sealed class BusinessInput
     {
