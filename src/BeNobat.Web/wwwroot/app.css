@@ -2098,10 +2098,11 @@ html[data-theme="dark"] .calendar-slot-btn.slot-unbookable {
 .slot-details-dialog .slot-appt-tabs {
     display: flex !important;
     flex-direction: row !important;
-    flex-wrap: nowrap !important;
+    flex-wrap: wrap !important;
+    flex-shrink: 0 !important;
     gap: 8px !important;
-    overflow-x: auto !important;
-    padding: 4px 2px 8px !important;
+    overflow: visible !important;
+    padding: 2px 0 10px !important;
     border-bottom: 1px solid var(--outline-soft, #e2e8f0) !important;
     width: 100% !important;
     box-sizing: border-box !important;

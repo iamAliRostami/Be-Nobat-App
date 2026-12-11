@@ -97,7 +97,7 @@ public static class AppointmentMoveService
                 a.DeletedAt == null &&
                 a.BranchId == appt.BranchId &&
                 (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed) &&
-                (appt.ResourceId == null || a.ResourceId == null || a.ResourceId == appt.ResourceId) &&
+                a.ResourceId == appt.ResourceId &&
                 a.StartsAt < newEnd && a.EndsAt > newStart, ct);
 
             if (hasOverlap)

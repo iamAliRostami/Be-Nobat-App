@@ -134,6 +134,58 @@ public sealed class AppointmentMoveTests
     }
 
     [Fact]
+    public void OnSlotClicked_orders_active_appointments_before_cancelled_ones()
+    {
+        var start = DateTimeOffset.UtcNow;
+        var cancelled = CreateAppointment(start, start.AddMinutes(30), "Asia/Tehran");
+        cancelled.Status = AppointmentStatus.Cancelled;
+        var confirmed = CreateAppointment(start, start.AddMinutes(30), "Asia/Tehran");
+        confirmed.Status = AppointmentStatus.Confirmed;
+
+        var component = new AdminCalendar();
+        Invoke(component, "OnSlotClicked", new TimeOnly(8, 30), new List<Appointment> { cancelled, confirmed });
+
+        var details = typeof(AdminCalendar).GetField("SelectedSlotDetails", PrivateInstance)!.GetValue(component)!;
+        var ordered = (List<Appointment>)details.GetType().GetProperty("Appointments")!.GetValue(details)!;
+        Assert.Equal(2, ordered.Count);
+        Assert.Equal(confirmed.Id, ordered[0].Id);
+        Assert.Equal(cancelled.Id, ordered[1].Id);
+    }
+
+    [Fact]
+    public void MoveDaySlots_and_GetMoveAppointmentsForSlot_preserve_20m_and_50m_boundaries()
+    {
+        var date = new DateOnly(2026, 12, 13);
+        var zoneId = "Asia/Tehran";
+        var t0830 = BranchClock.FromLocal(date, new TimeOnly(8, 30), zoneId).ToUniversalTime();
+        var t0850 = BranchClock.FromLocal(date, new TimeOnly(8, 50), zoneId).ToUniversalTime();
+        var appt20 = CreateAppointment(t0830, t0830.AddMinutes(20), zoneId);
+        var appt50 = new MoveCalendarRow(Guid.NewGuid(), t0850, t0850.AddMinutes(50), "مشتری متفرقه ۵۰ دقیقه‌ای", null, zoneId);
+
+        var intervals = new[] { new TimeInterval(new TimeOnly(8, 0), new TimeOnly(11, 0)) };
+        var activeRanges = new[]
+        {
+            (new TimeOnly(8, 30), new TimeOnly(8, 50)),
+            (new TimeOnly(8, 50), new TimeOnly(9, 40)),
+        };
+        var slots = AvailabilityResolver.GridSlots(intervals, activeRanges, [new TimeOnly(8, 30), new TimeOnly(8, 50)]);
+
+        var component = new AdminCalendar();
+        Set(component, "MovingAppointment", appt20);
+        Set(component, "MoveTargetDate", date);
+        Set(component, "MoveDayAppointments", new List<MoveCalendarRow> { appt50 });
+        Set(component, "MoveDaySlots", slots);
+
+        Assert.Equal(
+            [new TimeOnly(8, 0), new TimeOnly(8, 30), new TimeOnly(8, 50), new TimeOnly(9, 40), new TimeOnly(10, 10), new TimeOnly(10, 40)],
+            slots.Select(s => s.Time).ToArray());
+
+        Assert.True(InvokeBool(component, "IsMoveSlotCurrent", new TimeOnly(8, 30)));
+        Assert.Single((List<MoveCalendarRow>)Invoke(component, "GetMoveAppointmentsForSlot", new TimeOnly(8, 50))!);
+        Assert.Empty((List<MoveCalendarRow>)Invoke(component, "GetMoveAppointmentsForSlot", new TimeOnly(9, 40))!);
+    }
+
+    [Fact]
     public async Task MoveOrSwapAsync_moves_appointment_and_frees_previous_slot_in_postgres()
     {
         var connection = Environment.GetEnvironmentVariable("BENOBAT_TEST_DB");

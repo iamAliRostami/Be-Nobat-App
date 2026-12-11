@@ -561,7 +561,11 @@
     private void OnSlotClicked(TimeOnly slot, List<Appointment> appointments)
     {
         SelectedSlotAppointmentIndex = 0;
-        SelectedSlotDetails = new SlotDetails(slot, appointments);
+        var ordered = appointments
+            .OrderBy(a => a.Status == AppointmentStatus.Cancelled ? 1 : 0)
+            .ThenBy(a => a.StartsAt)
+            .ToList();
+        SelectedSlotDetails = new SlotDetails(slot, ordered);
     }
 
     private void CloseSlotDetails() => SelectedSlotDetails = null;
@@ -611,7 +615,7 @@
                             a.DeletedAt == null &&
                             a.BranchId == branch.Id &&
                             (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed) &&
-                            (movingResourceId == null || a.ResourceId == null || a.ResourceId == movingResourceId) &&
+                            a.ResourceId == movingResourceId &&
                             a.StartsAt >= dayStart && a.StartsAt < dayEnd)
                 .OrderBy(a => a.StartsAt)
                 .Select(MoveCalendarRow.Projection)
@@ -631,12 +635,27 @@
 
             var intervals = AvailabilityResolver.MergeIntervals(
                 resourceIds.SelectMany(id => AvailabilityResolver.Resolve(rules, MoveTargetDate, branch.Id, id, branch.OpenHour, branch.CloseHour)));
-            var apptStarts = MoveDayAppointments.Select(a => BranchClock.LocalTime(a.StartsAt, branch.TimeZoneId));
+            var activeRanges = MoveDayAppointments.Select(a =>
+            {
+                var startLocal = BranchClock.LocalTime(a.StartsAt, branch.TimeZoneId);
+                var endDate = BranchClock.LocalDate(a.EndsAt, branch.TimeZoneId);
+                var endLocal = endDate > MoveTargetDate
+                    ? AvailabilityResolver.EndOfDay
+                    : BranchClock.LocalTime(a.EndsAt, branch.TimeZoneId);
+                return (Start: startLocal, End: endLocal);
+            }).ToList();
+            var apptStarts = MoveDayAppointments.Select(a => BranchClock.LocalTime(a.StartsAt, branch.TimeZoneId)).ToList();
             if (MoveTargetDate == BranchClock.LocalDate(MovingAppointment.StartsAt, branch.TimeZoneId))
             {
-                apptStarts = apptStarts.Append(BranchClock.LocalTime(MovingAppointment.StartsAt, branch.TimeZoneId));
+                var selfStart = BranchClock.LocalTime(MovingAppointment.StartsAt, branch.TimeZoneId);
+                var selfEndDate = BranchClock.LocalDate(MovingAppointment.EndsAt, branch.TimeZoneId);
+                var selfEnd = selfEndDate > MoveTargetDate
+                    ? AvailabilityResolver.EndOfDay
+                    : BranchClock.LocalTime(MovingAppointment.EndsAt, branch.TimeZoneId);
+                activeRanges.Add((selfStart, selfEnd));
+                apptStarts.Add(selfStart);
             }
-            MoveDaySlots = AvailabilityResolver.GridSlots(intervals, apptStarts).ToList();
+            MoveDaySlots = AvailabilityResolver.GridSlots(intervals, activeRanges, apptStarts).ToList();
             UpdateMoveConflicts();
         }
         catch
@@ -651,13 +670,22 @@
         MovingAppointment is not null &&
         BranchClock.FromLocal(MoveTargetDate, MoveTargetTime, MovingAppointment.Branch.TimeZoneId).ToUniversalTime() == MovingAppointment.StartsAt;
 
+    private TimeOnly MoveSlotEnd(TimeOnly slot)
+    {
+        var idx = MoveDaySlots.FindIndex(s => s.Time == slot);
+        var next = idx >= 0 && idx + 1 < MoveDaySlots.Count
+            ? MoveDaySlots[idx + 1].Time
+            : slot.AddMinutes(30);
+        return next > slot ? next : AvailabilityResolver.EndOfDay;
+    }
+
     private bool IsMoveSlotCurrent(TimeOnly slot)
     {
         if (MovingAppointment is null) return false;
         var tz = MovingAppointment.Branch.TimeZoneId;
         if (MoveTargetDate != BranchClock.LocalDate(MovingAppointment.StartsAt, tz)) return false;
         var currentTime = BranchClock.LocalTime(MovingAppointment.StartsAt, tz);
-        return currentTime.Hour == slot.Hour && currentTime.Minute >= slot.Minute && currentTime.Minute < slot.Minute + 30;
+        return currentTime >= slot && currentTime < MoveSlotEnd(slot);
     }
 
     private List<MoveCalendarRow> GetMoveAppointmentsForSlot(TimeOnly slot)
@@ -665,7 +693,10 @@
         if (MovingAppointment is null) return [];
         var tz = MovingAppointment.Branch.TimeZoneId;
         var slotStart = BranchClock.FromLocal(MoveTargetDate, slot, tz).ToUniversalTime();
-        var slotEnd = slotStart.AddMinutes(30);
+        var endBound = MoveSlotEnd(slot);
+        var slotEnd = AvailabilityResolver.IsEndOfDay(endBound)
+            ? BranchClock.FromLocal(MoveTargetDate.AddDays(1), new TimeOnly(0, 0), tz).ToUniversalTime()
+            : BranchClock.FromLocal(MoveTargetDate, endBound, tz).ToUniversalTime();
         return MoveDayAppointments.Where(a => a.StartsAt < slotEnd && a.EndsAt > slotStart).ToList();
     }
 
