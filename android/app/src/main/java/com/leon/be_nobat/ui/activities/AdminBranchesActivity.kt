@@ -1,7 +1,10 @@
 package com.leon.be_nobat.ui.activities
 
+import android.content.Context
 import android.os.Bundle
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.core.view.isVisible
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
@@ -37,19 +40,22 @@ class AdminBranchesActivity : BaseActivity() {
     private val managementRepository: ManagementRepository by inject()
     private lateinit var adapter: BranchesAdapter
     private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var statusTabs: TabLayout
 
     private var onImagePickedCallback: ((Uri) -> Unit)? = null
-    private val cropReceiptLauncher = registerForActivityResult(ImageCropContract()) { croppedUri: Uri? -> if (croppedUri != null) onImagePickedCallback?.invoke(croppedUri) }
     private val pickReceiptLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            cropReceiptLauncher.launch(ImageCropRequest(uri, aspectRatio = 0f))
+            onImagePickedCallback?.invoke(uri)
         }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         requireBusinessManagementPermission()
-        findViewById<TabLayout>(R.id.statusTabs).visibility = View.GONE
+        if (savedInstanceState == null && intent.getStringExtra("status") == "pending") {
+            viewModel.setSelectedTab("pending")
+            statusTabs.post { statusTabs.getTabAt(1)?.select() }
+        }
     }
 
     override fun setupViews() {
@@ -61,10 +67,47 @@ class AdminBranchesActivity : BaseActivity() {
         swipeRefresh = findViewById(R.id.swipeRefresh)
         swipeRefresh.setOnRefreshListener { viewModel.load() }
 
+        // Setup Status Tabs (همه، در انتظار تأیید، فعال، غیرفعال)
+        statusTabs = findViewById(R.id.statusTabs)
+        statusTabs.isVisible = true
+        statusTabs.removeAllTabs()
+        val branchTabs = listOf(
+            "" to getString(R.string.platform_tab_all),
+            "pending" to getString(R.string.branch_tab_pending),
+            "active" to getString(R.string.status_active),
+            "disabled" to getString(R.string.status_inactive),
+        )
+        branchTabs.forEach { (key, label) ->
+            statusTabs.addTab(statusTabs.newTab().setText(label).also { it.tag = key })
+        }
+        val initialTab = viewModel.state.value.selectedTab.ifBlank {
+            if (isPendingFilter) "pending" else ""
+        }
+        val initialTabIndex = branchTabs.indexOfFirst { it.first == initialTab }
+        if (initialTabIndex > 0) {
+            statusTabs.getTabAt(initialTabIndex)?.select()
+        }
+        statusTabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+            override fun onTabSelected(tab: TabLayout.Tab) {
+                val key = (tab.tag as? String).orEmpty()
+                viewModel.setSelectedTab(key)
+            }
+            override fun onTabUnselected(tab: TabLayout.Tab?) {}
+            override fun onTabReselected(tab: TabLayout.Tab?) {}
+        })
+
         findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.adminSearchLayout)?.isVisible = true
         findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.adminSearchInput)?.apply {
-            hint = "جست‌وجوی شعبه، کسب‌وکار یا آدرس..."
+            hint = getString(R.string.branch_search_hint)
+            setText(viewModel.state.value.searchQuery)
             doAfterTextChanged { text -> viewModel.setSearchQuery(text?.toString().orEmpty()) }
+            setOnEditorActionListener { v, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.hideSoftInputFromWindow(v.windowToken, 0)
+                    true
+                } else false
+            }
         }
 
         adapter = BranchesAdapter(
@@ -137,12 +180,17 @@ class AdminBranchesActivity : BaseActivity() {
 
     private fun render(state: AdminBranchesUiState) {
         swipeRefresh.isRefreshing = state.loading
-        val isPendingFilter = intent.getStringExtra("status") == "pending"
-        val displayedItems = if (isPendingFilter) state.filteredItems.filter { !it.isApproved } else state.filteredItems
         findViewById<android.widget.ProgressBar>(R.id.loadingProgress).isVisible = state.loading && state.items.isEmpty()
-        findViewById<android.widget.TextView>(R.id.emptyStateText).isVisible = !state.loading && displayedItems.isEmpty()
+        findViewById<android.widget.TextView>(R.id.emptyStateText).isVisible = !state.loading && state.filteredItems.isEmpty()
         renderAdminError(state.error) { viewModel.load() }
-        adapter.submitList(displayedItems)
+        adapter.submitList(state.filteredItems)
+
+        if (statusTabs.tabCount == 4) {
+            statusTabs.getTabAt(0)?.text = "${getString(R.string.platform_tab_all)} (${PersianUtils.toPersianDigits(state.allCount)})"
+            statusTabs.getTabAt(1)?.text = "${getString(R.string.branch_tab_pending)} (${PersianUtils.toPersianDigits(state.pendingCount)})"
+            statusTabs.getTabAt(2)?.text = "${getString(R.string.status_active)} (${PersianUtils.toPersianDigits(state.activeCount)})"
+            statusTabs.getTabAt(3)?.text = "${getString(R.string.status_inactive)} (${PersianUtils.toPersianDigits(state.disabledCount)})"
+        }
 
         state.message?.let { msg ->
             if (msg == "branch_approved") {

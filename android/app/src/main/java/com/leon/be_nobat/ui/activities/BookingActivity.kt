@@ -61,27 +61,24 @@ class BookingActivity : BaseActivity() {
     private var slotsAdapter: SlotsAdapter? = null
     private var windowOffsetDays: Int = 0
     private var hasNavigatedToSuccess: Boolean = false
-    private val cropDepositReceiptLauncher = registerForActivityResult(ImageCropContract()) { croppedUri: android.net.Uri? ->
-        if (croppedUri != null) {
+    private val pickDepositReceiptLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
             lifecycleScope.launch {
                 try {
-                    val bytes = contentResolver.openInputStream(croppedUri)?.use { it.readBytes() }
+                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
                     if (bytes != null) {
                         val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                        val fileName = croppedUri.lastPathSegment ?: "receipt.jpg"
-                        viewModel.setDepositReceipt(base64, "image/jpeg", fileName)
+                        val mimeType = contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+                        val fileName = uri.lastPathSegment ?: "receipt.jpg"
+                        viewModel.setDepositReceipt(base64, mimeType, fileName)
                     }
                 } catch (e: Exception) {
                     showToast("خطا در بارگذاری تصویر فیش واریز")
                 }
             }
         }
-    }
-    private val pickDepositReceiptLauncher = registerForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.GetContent()
-    ) { uri ->
-        if (uri != null) cropDepositReceiptLauncher.launch(ImageCropRequest(uri, aspectRatio = 0f))
-
     }
 
     private var lastProviderOptions: List<String> = emptyList()

@@ -5,11 +5,17 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
 import android.graphics.Matrix
 import android.net.Uri
 import android.os.Bundle
+import android.view.View
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.exifinterface.media.ExifInterface
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.CancellationException
@@ -46,7 +52,37 @@ class ImageCropActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+        )
         setContentView(R.layout.activity_image_crop)
+
+        val root = findViewById<View>(R.id.cropRoot)
+        val topBar = findViewById<View>(R.id.cropTopBar)
+        val bottomBar = findViewById<View>(R.id.cropBottomBar)
+        val topBarInitTop = topBar.paddingTop
+        val topBarInitLeft = topBar.paddingLeft
+        val topBarInitRight = topBar.paddingRight
+        val bottomBarInitBottom = bottomBar.paddingBottom
+        val bottomBarInitLeft = bottomBar.paddingLeft
+        val bottomBarInitRight = bottomBar.paddingRight
+        ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            topBar.setPadding(
+                topBarInitLeft + bars.left,
+                topBarInitTop + bars.top,
+                topBarInitRight + bars.right,
+                topBar.paddingBottom,
+            )
+            bottomBar.setPadding(
+                bottomBarInitLeft + bars.left,
+                bottomBar.paddingTop,
+                bottomBarInitRight + bars.right,
+                bottomBarInitBottom + bars.bottom,
+            )
+            insets
+        }
 
         cropView = findViewById(R.id.cropImageView)
         val sourceUriStr = intent.getStringExtra(EXTRA_SOURCE_URI)

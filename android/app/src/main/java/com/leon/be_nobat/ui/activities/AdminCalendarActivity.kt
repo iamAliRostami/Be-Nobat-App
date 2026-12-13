@@ -331,6 +331,9 @@ class AdminCalendarActivity : BaseActivity() {
             append("${getString(R.string.label_price, PersianUtils.formatPrice(item.finalPrice, item.currency))}\n")
             append("${getString(R.string.label_tracking_code, "\u200E${PersianUtils.toPersianDigits(item.trackingCode)}\u200E")}\n")
             append(getString(R.string.label_status, resolveStatusLabel(item.status)))
+            if (item.status == "Cancelled") {
+                append("\nلغو شده توسط: ${cancelledByLabel(item)} (این ساعت اکنون خالی است)")
+            }
             if (item.customerNote.isNotBlank()) {
                 append("\n${getString(R.string.label_customer_note, item.customerNote)}")
             }
@@ -445,10 +448,11 @@ class AdminCalendarActivity : BaseActivity() {
         }
 
         val startCal = JalaliDateHelper.parseIsoToCalendar(item.startsAt)
-        var selectedDateIso = startCal?.let { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(it.time) }
+        val origDateIso = startCal?.let { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(it.time) }
+        val origTime = startCal?.let { "%02d:%02d".format(Locale.US, it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE)) }
+        var selectedDateIso = origDateIso
             ?: viewModel.state.value.dateFilter.ifBlank { JalaliDateHelper.getTodayIso() }
-        var selectedTime = startCal?.let { "%02d:%02d".format(Locale.US, it.get(Calendar.HOUR_OF_DAY), it.get(Calendar.MINUTE)) }
-            ?: "10:00"
+        var selectedTime = origTime ?: "10:00"
 
         tvSubtitle.text = "${item.customerName.ifBlank { "مشتری" }} — ${JalaliDateHelper.formatIsoDateTime(item.startsAt)}"
         etDate.setText(JalaliDateHelper.formatIsoToJalali(selectedDateIso))
@@ -462,7 +466,16 @@ class AdminCalendarActivity : BaseActivity() {
         var conflictingAppointments = emptyList<ManagementAppointment>()
         var selectedSwapTarget: ManagementAppointment? = null
 
+        fun isSameAsCurrentTime(): Boolean =
+            origDateIso != null && origTime != null && selectedDateIso == origDateIso && selectedTime == origTime
+
         fun updateConflictUi() {
+            if (isSameAsCurrentTime()) {
+                conflictingAppointments = emptyList()
+                layoutConflict.isVisible = false
+                selectedSwapTarget = null
+                return
+            }
             val targetIso = JalaliDateHelper.parseTimeToIso(selectedDateIso, selectedTime)
             val targetStartMillis = JalaliDateHelper.parseIsoToCalendar(targetIso)?.timeInMillis ?: 0L
             val targetEndMillis = targetStartMillis + durationMillis
@@ -565,15 +578,22 @@ class AdminCalendarActivity : BaseActivity() {
         }
 
         btnPickSlot.setOnClickListener {
-            val builtSlots = buildDaySlots(dayAppointments, daySlots.ifEmpty { null }, selectedDateIso)
+            val slotSource = if (origDateIso == selectedDateIso) dayAppointments + item else dayAppointments
+            val builtSlots = buildDaySlots(slotSource, daySlots.ifEmpty { null }, selectedDateIso)
             if (builtSlots.isEmpty()) {
                 com.leon.be_nobat.helpers.AppToast.show(this, "ساعتی برای این روز یافت نشد.")
                 return@setOnClickListener
             }
             val labels = builtSlots.map { slot ->
                 val t = PersianUtils.toPersianDigits(slot.time)
-                if (slot.appointments.isNotEmpty()) {
-                    "$t — پر (${slot.appointments.joinToString("، ") { it.customerName }})"
+                val otherAppts = slot.appointments.filter { it.id != item.id }
+                val isCurrentSlot = origDateIso == selectedDateIso && origTime == slot.time
+                if (isCurrentSlot && otherAppts.isNotEmpty()) {
+                    "$t — زمان فعلی (${otherAppts.joinToString("، ") { it.customerName }})"
+                } else if (isCurrentSlot) {
+                    "$t — زمان فعلی"
+                } else if (otherAppts.isNotEmpty()) {
+                    "$t — پر (${otherAppts.joinToString("، ") { it.customerName }})"
                 } else if (slot.isActive) {
                     "$t — آزاد"
                 } else {
@@ -599,6 +619,11 @@ class AdminCalendarActivity : BaseActivity() {
         dialog.setOnShowListener {
             val btnSubmit = dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE)
             btnSubmit.setOnClickListener {
+                if (isSameAsCurrentTime()) {
+                    tvError.text = "زمان انتخاب‌شده با زمان فعلی نوبت یکسان است."
+                    tvError.isVisible = true
+                    return@setOnClickListener
+                }
                 val targetStartsAtIso = JalaliDateHelper.parseTimeToIso(selectedDateIso, selectedTime)
                 val hasConflict = conflictingAppointments.isNotEmpty()
                 val swapWithId = if (hasConflict && rbSwap.isChecked) selectedSwapTarget?.id else null
@@ -652,18 +677,21 @@ class AdminCalendarActivity : BaseActivity() {
         renderAdminError(state.error) { viewModel.load() }
         updateFilterBar(state)
 
+        val emptyStateView = findViewById<android.widget.TextView>(R.id.emptyStateText)
         val isSlotsOverview = state.statusFilter.isNullOrBlank() && !state.allDates
         if (isSlotsOverview) {
             listView.isVisible = false
-            slotsGrid.isVisible = true
             val slots = buildDaySlots(state.items, state.activeSlots, state.dateFilter)
+            slotsGrid.isVisible = slots.isNotEmpty()
             slotsAdapter.submitList(slots)
-            findViewById<android.widget.TextView>(R.id.emptyStateText).isVisible = false
+            emptyStateView.text = getString(R.string.calendar_no_slots_or_appointments)
+            emptyStateView.isVisible = !state.loading && slots.isEmpty()
         } else {
             slotsGrid.isVisible = false
             listView.isVisible = true
             adapter.submitList(state.items)
-            findViewById<android.widget.TextView>(R.id.emptyStateText).isVisible = !state.loading && state.items.isEmpty()
+            emptyStateView.text = getString(R.string.empty_list)
+            emptyStateView.isVisible = !state.loading && state.items.isEmpty()
         }
 
         // Date toolbar rendering
@@ -866,69 +894,127 @@ class AdminCalendarActivity : BaseActivity() {
         activeSlots: List<com.leon.be_nobat.ui.view_models.admin.CalendarGridSlot>?,
         dateIso: String,
     ): List<CalendarSlotItem> {
-        val baseSlots: List<Pair<String, Boolean>> = if (activeSlots != null) {
-            val byTime = activeSlots.associate { it.time to it.isActive }.toMutableMap()
-            items.forEach { appt ->
-                val cal = JalaliDateHelper.parseIsoToCalendar(appt.startsAt) ?: return@forEach
-                val h = cal.get(Calendar.HOUR_OF_DAY)
-                val m = (cal.get(Calendar.MINUTE) / 30) * 30
-                val key = "%02d:%02d".format(Locale.US, h, m)
-                if (!byTime.containsKey(key)) byTime[key] = false
+        fun minuteOfDay(iso: String): Int? {
+            val cal = JalaliDateHelper.parseIsoToCalendar(iso) ?: return null
+            return cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+        }
+
+        val activeSpans = items
+            .filter { it.status != "Cancelled" }
+            .mapNotNull { appt ->
+                val s = minuteOfDay(appt.startsAt) ?: return@mapNotNull null
+                val eRaw = minuteOfDay(appt.endsAt)
+                val e = if (eRaw == null || eRaw <= s) 1440 else eRaw
+                s to e
             }
-            byTime.entries.sortedBy { it.key }.map { it.key to it.value }
+            .sortedBy { it.first }
+
+        val allStarts = items.mapNotNull { minuteOfDay(it.startsAt) }.sorted()
+
+        val activeRanges: List<Pair<Int, Int>>
+        val minActiveStart: Int
+        val maxActiveEnd: Int
+        if (activeSlots != null) {
+            if (activeSlots.isEmpty() && allStarts.isEmpty()) return emptyList()
+            val ranges = mutableListOf<Pair<Int, Int>>()
+            var minS = Int.MAX_VALUE
+            var maxE = Int.MIN_VALUE
+            activeSlots.forEach { slot ->
+                val parts = slot.time.split(":")
+                val m = parts[0].toInt() * 60 + parts[1].toInt()
+                if (m < minS) minS = m
+                if (m + 30 > maxE) maxE = minOf(1440, m + 30)
+                if (slot.isActive) {
+                    val endM = minOf(1440, m + 30)
+                    if (ranges.isNotEmpty() && ranges.last().second == m) {
+                        ranges[ranges.lastIndex] = ranges.last().first to endM
+                    } else {
+                        ranges.add(m to endM)
+                    }
+                }
+            }
+            activeRanges = ranges
+            minActiveStart = if (minS == Int.MAX_VALUE) 600 else minS
+            maxActiveEnd = if (maxE == Int.MIN_VALUE) 1140 else maxE
         } else {
             var startHour = 10
             var endHour = 18
-            var endMinute = 30
-
             items.forEach { appt ->
                 val cal = JalaliDateHelper.parseIsoToCalendar(appt.startsAt)
                 if (cal != null) {
                     val h = cal.get(Calendar.HOUR_OF_DAY)
                     if (h < startHour) startHour = h
-                    if (h > endHour) {
-                        endHour = h
-                        endMinute = if (cal.get(Calendar.MINUTE) >= 30) 30 else 0
-                    }
+                    if (h > endHour) endHour = h
                 }
             }
+            minActiveStart = startHour * 60
+            maxActiveEnd = minOf(1440, (endHour + 1) * 60)
+            activeRanges = listOf(minActiveStart to maxActiveEnd)
+        }
 
-            val fallback = mutableListOf<Pair<String, Boolean>>()
-            var h = startHour
-            var m = 0
-            while (h < endHour || (h == endHour && m <= endMinute)) {
-                fallback.add("%02d:%02d".format(Locale.US, h, m) to true)
-                m += 30
-                if (m >= 60) {
-                    h++
-                    m = 0
-                }
+        val generatedSlots: List<Pair<Int, Boolean>> = if (activeRanges.isEmpty()) {
+            allStarts.map { (it / 30) * 30 }.distinct().sorted().map { it to false }
+        } else {
+            val minApptStart = if (allStarts.isNotEmpty()) (allStarts.first() / 30) * 30 else minActiveStart
+            val maxApptEnd = when {
+                activeSpans.isNotEmpty() -> activeSpans.maxOf { it.second }
+                allStarts.isNotEmpty() -> allStarts.last() + 30
+                else -> maxActiveEnd
             }
-            fallback
+            val minSpan = minOf(minActiveStart, minApptStart)
+            val maxSpan = maxOf(maxActiveEnd, maxApptEnd)
+
+            val list = mutableListOf<Pair<Int, Boolean>>()
+            var startMin = minSpan
+            while (startMin < 1440) {
+                val overlapping = activeSpans.filter { it.first <= startMin && it.second > startMin }
+                val nextMin = if (overlapping.isNotEmpty()) {
+                    minOf(1440, maxOf(startMin + 1, overlapping.maxOf { it.second }))
+                } else {
+                    val upcoming = activeSpans.firstOrNull { it.first > startMin && it.first < startMin + 30 }
+                    if (upcoming != null) upcoming.first else minOf(1440, startMin + 30)
+                }
+
+                val endMin = minOf(1440, nextMin)
+                val inActive = activeRanges.any { (rs, re) -> startMin < re && endMin > rs }
+                val hasAppt = overlapping.isNotEmpty() || allStarts.any { it in startMin until endMin }
+                if (!inActive && !hasAppt && startMin >= maxSpan) break
+                if (inActive || hasAppt || (startMin in minActiveStart until maxActiveEnd)) {
+                    list.add(startMin to inActive)
+                }
+                if (nextMin <= startMin) break
+                startMin = nextMin
+            }
+            list
         }
 
         val minBookableMillis = System.currentTimeMillis() + 30 * 60_000L
-        return baseSlots.map { (timeStr, isActive) ->
-            val parts = timeStr.split(":")
-            val h = parts[0].toInt()
-            val m = parts[1].toInt()
+        return generatedSlots.mapIndexed { idx, (startMin, isActive) ->
+            val timeStr = "%02d:%02d".format(Locale.US, startMin / 60, startMin % 60)
+            val nextStartMin = if (idx + 1 < generatedSlots.size) generatedSlots[idx + 1].first else startMin + 30
             val matching = items.filter { appt ->
-                val cal = JalaliDateHelper.parseIsoToCalendar(appt.startsAt)
-                if (cal != null) {
-                    val apptH = cal.get(Calendar.HOUR_OF_DAY)
-                    val apptM = cal.get(Calendar.MINUTE)
-                    apptH == h && apptM >= m && apptM < m + 30
-                } else false
+                val apptMin = minuteOfDay(appt.startsAt) ?: return@filter false
+                apptMin in startMin until nextStartMin
             }
             val slotIso = JalaliDateHelper.parseTimeToIso(dateIso, timeStr)
             val slotMillis = JalaliDateHelper.parseIsoToCalendar(slotIso)?.timeInMillis ?: Long.MAX_VALUE
-            val isUnbookable = matching.isEmpty() && isActive && slotMillis <= minBookableMillis
+            val hasActive = matching.any { it.status != "Cancelled" }
+            val isUnbookable = !hasActive && isActive && slotMillis <= minBookableMillis
             CalendarSlotItem(timeStr, matching, isActive = isActive, isUnbookable = isUnbookable)
         }
     }
 
+    private fun cancelledByLabel(appt: ManagementAppointment): String {
+        val actor = appt.cancelledBy?.takeIf { it.isNotBlank() }
+        val customer = appt.customerName.ifBlank { getString(R.string.role_customer) }
+        return if (actor == null || actor == "مشتری") "مشتری ($customer)" else actor
+    }
+
     private fun onSlotClicked(slot: CalendarSlotItem) {
-        if (slot.appointments.isEmpty()) {
+        val activeAppts = slot.appointments.filter { it.status != "Cancelled" }
+        val cancelledAppts = slot.appointments.filter { it.status == "Cancelled" }
+
+        if (activeAppts.isEmpty() && cancelledAppts.isEmpty()) {
             MaterialAlertDialogBuilder(this)
                 .setTitle(getString(R.string.label_time, PersianUtils.toPersianDigits(slot.time)))
                 .setMessage("در این ساعت نوبتی ثبت نشده است (ساعت آزاد).")
@@ -937,10 +1023,26 @@ class AdminCalendarActivity : BaseActivity() {
                 }
                 .setNegativeButton(R.string.action_close, null)
                 .show()
-        } else if (slot.appointments.size == 1) {
-            showAppointmentDetails(slot.appointments.first())
+        } else if (activeAppts.isEmpty()) {
+            val info = cancelledAppts.joinToString("\n") { appt ->
+                val customer = appt.customerName.ifBlank { getString(R.string.role_customer) }
+                "• نوبت $customer توسط ${cancelledByLabel(appt)} لغو شده است."
+            }
+            MaterialAlertDialogBuilder(this)
+                .setTitle("${getString(R.string.label_time, PersianUtils.toPersianDigits(slot.time))} (ساعت آزاد)")
+                .setMessage("این ساعت هم‌اکنون خالی و قابل رزرو است.\n\n$info")
+                .setPositiveButton("ثبت نوبت حضوری") { _, _ ->
+                    openWalkInDialog(slot.time)
+                }
+                .setNeutralButton("جزئیات نوبت لغوشده") { _, _ ->
+                    showAppointmentDetails(cancelledAppts.first())
+                }
+                .setNegativeButton(R.string.action_close, null)
+                .show()
+        } else if (activeAppts.size == 1) {
+            showAppointmentDetails(activeAppts.first())
         } else {
-            val names = slot.appointments.map { appt ->
+            val names = activeAppts.map { appt ->
                 val name = appt.customerName.ifBlank { appt.businessName }
                 val status = resolveStatusLabel(appt.status)
                 "$name ($status)"
@@ -948,7 +1050,7 @@ class AdminCalendarActivity : BaseActivity() {
             MaterialAlertDialogBuilder(this)
                 .setTitle("نوبت‌های ساعت ${PersianUtils.toPersianDigits(slot.time)}")
                 .setItems(names) { _, which ->
-                    showAppointmentDetails(slot.appointments[which])
+                    showAppointmentDetails(activeAppts[which])
                 }
                 .setNeutralButton("ثبت نوبت دیگر") { _, _ ->
                     openWalkInDialog(slot.time)
@@ -1031,7 +1133,7 @@ class AdminCalendarActivity : BaseActivity() {
 
         fun updateResource(r: com.leon.be_nobat.domain.model.ManagementResource?) {
             selectedResource = r
-            etResource.setText(r?.name ?: "بدون کارمند خاص")
+            etResource.setText(r?.name ?: "بدون ارائه‌دهنده (شعبه بدون کارمند)")
         }
 
         fun loadServicesAndResourcesForBranch(branch: com.leon.be_nobat.domain.model.ManagementBranch) {
@@ -1039,7 +1141,8 @@ class AdminCalendarActivity : BaseActivity() {
             resources = emptyList()
             selectedServices.clear()
             updateServicesDisplay()
-            updateResource(null)
+            selectedResource = null
+            etResource.setText("در حال بارگذاری...")
             lifecycleScope.launch {
                 val loadedServices = viewModel.getServices(businessId = branch.businessId, branchId = branch.id)
                 val loadedResources = viewModel.getResources(branchId = branch.id, businessId = branch.businessId)
@@ -1050,10 +1153,11 @@ class AdminCalendarActivity : BaseActivity() {
                     selectedServices.add(services.first())
                 }
                 updateServicesDisplay()
+                val activeResourceId = viewModel.state.value.selectedResourceId
+                val defaultRes = loadedResources.firstOrNull { it.id == activeResourceId } ?: loadedResources.firstOrNull()
+                updateResource(defaultRes)
             }
         }
-
-        updateResource(null)
 
         lifecycleScope.launch {
             branches = viewModel.getBranches()
@@ -1113,16 +1217,15 @@ class AdminCalendarActivity : BaseActivity() {
         }
 
         etResource.setOnClickListener {
-            val list = mutableListOf("بدون کارمند خاص")
-            list.addAll(resources.map { it.name })
+            if (resources.isEmpty()) {
+                com.leon.be_nobat.helpers.AppToast.show(this, "ارائه‌دهنده‌ای برای این شعبه ثبت نشده است.")
+                return@setOnClickListener
+            }
+            val list = resources.map { it.name }
             MaterialAlertDialogBuilder(this)
                 .setTitle("انتخاب ارائه‌دهنده")
                 .setItems(list.toTypedArray()) { _, which ->
-                    if (which == 0) {
-                        updateResource(null)
-                    } else {
-                        updateResource(resources[which - 1])
-                    }
+                    updateResource(resources[which])
                 }
                 .show()
         }
@@ -1173,6 +1276,11 @@ class AdminCalendarActivity : BaseActivity() {
                 val branch = selectedBranch
                 if (branch == null || selectedServices.isEmpty()) {
                     tvError.text = "شعبه و حداقل یک نوع خدمت الزامی هستند."
+                    tvError.isVisible = true
+                    return@setOnClickListener
+                }
+                if (resources.isNotEmpty() && selectedResource == null) {
+                    tvError.text = "لطفاً ارائه‌دهنده / کارمند را انتخاب کنید."
                     tvError.isVisible = true
                     return@setOnClickListener
                 }
@@ -1396,8 +1504,9 @@ class AdminCalendarActivity : BaseActivity() {
             fun bind(item: CalendarSlotItem, onClick: (CalendarSlotItem) -> Unit) {
                 val ctx = itemView.context
                 tvTime.text = PersianUtils.toPersianDigits(item.time)
-                val appts = item.appointments
-                if (appts.isEmpty() && item.isUnbookable) {
+                val activeAppts = item.appointments.filter { it.status != "Cancelled" }
+                val cancelledAppts = item.appointments.filter { it.status == "Cancelled" }
+                if (activeAppts.isEmpty() && item.isUnbookable) {
                     cardSlot.isEnabled = false
                     cardSlot.isClickable = false
                     cardSlot.setOnClickListener(null)
@@ -1408,7 +1517,7 @@ class AdminCalendarActivity : BaseActivity() {
                     tvStatusBadge.backgroundTintList = android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableBadgeBg))
                     cardSlot.setStrokeColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableStroke))
                     cardSlot.setCardBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotUnbookableBackground))
-                } else if (appts.isEmpty() && !item.isActive) {
+                } else if (activeAppts.isEmpty() && !item.isActive) {
                     cardSlot.isEnabled = false
                     cardSlot.isClickable = false
                     cardSlot.setOnClickListener(null)
@@ -1419,12 +1528,19 @@ class AdminCalendarActivity : BaseActivity() {
                     tvStatusBadge.backgroundTintList = android.content.res.ColorStateList.valueOf(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveBadgeBg))
                     cardSlot.setStrokeColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveStroke))
                     cardSlot.setCardBackgroundColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorSlotInactiveBackground))
-                } else if (appts.isEmpty()) {
+                } else if (activeAppts.isEmpty()) {
                     cardSlot.isEnabled = true
                     cardSlot.isClickable = true
                     cardSlot.alpha = 1.0f
                     cardSlot.setOnClickListener { onClick(item) }
-                    tvStatusBadge.isVisible = false
+                    if (cancelledAppts.isNotEmpty()) {
+                        tvStatusBadge.isVisible = true
+                        tvStatusBadge.backgroundTintList = null
+                        tvStatusBadge.text = "خالی (لغوشده)"
+                        StatusBadgeHelper.applyBadgeStyle(tvStatusBadge, StatusBadgeHelper.BadgeStyle.NEUTRAL)
+                    } else {
+                        tvStatusBadge.isVisible = false
+                    }
                     cardSlot.setStrokeColor(androidx.core.content.ContextCompat.getColor(ctx, R.color.colorOutline))
                     cardSlot.setCardBackgroundColor(com.google.android.material.color.MaterialColors.getColor(itemView, com.google.android.material.R.attr.colorSurface))
                 } else {
@@ -1434,20 +1550,11 @@ class AdminCalendarActivity : BaseActivity() {
                     cardSlot.setOnClickListener { onClick(item) }
                     tvStatusBadge.isVisible = true
                     tvStatusBadge.backgroundTintList = null
-                    val primary = appts.first()
-                    if (appts.size > 1) {
-                        tvStatusBadge.text = "${PersianUtils.toPersianDigits(appts.size)} نوبت"
-                    } else {
-                        tvStatusBadge.text = when (primary.status) {
-                            "Pending" -> itemView.context.getString(R.string.appointment_status_pending)
-                            "Confirmed" -> itemView.context.getString(R.string.appointment_status_confirmed)
-                            "Completed" -> itemView.context.getString(R.string.appointment_status_completed)
-                            "Cancelled" -> itemView.context.getString(R.string.appointment_status_cancelled)
-                            "NoShow" -> itemView.context.getString(R.string.appointment_status_no_show)
-                            else -> primary.status
-                        }
-                    }
+                    val primary = activeAppts.first()
                     StatusBadgeHelper.applyAppointmentStatus(tvStatusBadge, primary.status)
+                    if (activeAppts.size > 1) {
+                        tvStatusBadge.text = "${PersianUtils.toPersianDigits(activeAppts.size)} نوبت"
+                    }
                     val strokeColor = when (primary.status) {
                         "Pending" -> R.color.status_indicator_pending
                         "Confirmed" -> R.color.status_indicator_confirmed

@@ -575,6 +575,15 @@
     <string name="tab_users_customers">مشتریان</string>
     <string name="tab_users_managers">مدیران</string>
     <string name="tab_users_staff">پرسنل</string>
+    <string name="tab_users_password_resets">درخواست‌های ریست رمز</string>
+    <string name="password_reset_unknown_user">کاربر ناشناس یا مهمان</string>
+    <string name="password_reset_approve_btn">تأیید و صدور رمز موقت</string>
+    <string name="password_reset_reject_btn">رد درخواست</string>
+    <string name="password_reset_status_pending">در انتظار بررسی</string>
+    <string name="password_reset_status_resolved">انجام شده</string>
+    <string name="password_reset_status_rejected">رد شده</string>
+    <string name="password_reset_rejected_msg">درخواست بازیابی رمز عبور رد شد.</string>
+    <string name="calendar_no_slots_or_appointments">در این تاریخ ساعت کاری یا نوبتی ثبت نشده است.</string>
 
     <!-- Business Request & Platform Requests -->
     <string name="business_request_title">درخواست کسب‌وکار</string>
@@ -643,7 +652,7 @@
     <string name="drawer_platform_announcements">ارسال پیام به مدیران</string>
     <string name="system_messages_title">پیام‌های سامانه</string>
     <string name="platform_messages_title">پیام‌های تماس با ما</string>
-    <string name="platform_announcements_title">ارسال پیام و اعلانات به مدیران</string>
+    <string name="platform_announcements_title">ارسال پیام و اعلانات سامانه</string>
     <string name="priority_normal">عادی</string>
     <string name="priority_important">مهم</string>
     <string name="priority_urgent">فوری و ضروری</string>
@@ -653,7 +662,7 @@
     <string name="status_unread">خوانده‌نشده</string>
     <string name="status_reviewed">بررسی‌شده</string>
     <string name="action_reply">پاسخ</string>
-    <string name="action_send_announcement">ارسال پیام</string>
+    <string name="action_send_announcement">ارسال پیام به مدیران</string>
     <string name="announcement_title_hint">عنوان پیام</string>
     <string name="announcement_content_hint">متن پیام یا اطلاعیه</string>
     <string name="target_all_managers">ارسال به تمام مدیران و پرسنل (همگانی)</string>
@@ -981,4 +990,28 @@
     <string name="account_remove_confirm_title">خروج و حذف حساب</string>
     <string name="account_remove_confirm_message">آیا از حذف حساب کاربری «%1$s» از این دستگاه اطمینان دارید؟</string>
     <string name="account_removed">حساب کاربری حذف شد</string>
+    <string name="platform_requests_search_hint">جست‌وجوی نام کسب‌وکار، متقاضی، تلفن یا شهر...</string>
+    <string name="branch_tab_pending">در انتظار تأیید</string>
+    <string name="branch_search_hint">جست‌وجوی شعبه، کسب‌وکار یا آدرس...</string>
+    <string name="send_announcement_page_title">ارسال پیام جدید</string>
+    <string name="send_announcement_page_subtitle">ارسال اطلاعیه، بخشنامه و پیام سیستمی به تمام مدیران یا گروه‌های انتخابی</string>
+    <string name="announcement_title_label">عنوان پیام *</string>
+    <string name="announcement_suggested_titles">عناوین پیشنهادی:</string>
+    <string name="announcement_chip_important">اطلاعیه مهم</string>
+    <string name="announcement_chip_update">به‌روزرسانی سامانه</string>
+    <string name="announcement_chip_calendar">هماهنگی تقویم</string>
+    <string name="announcement_target_label">گیرنده پیام *</string>
+    <string name="announcement_target_all_full">همگانی (تمام مدیران و پرسنل)</string>
+    <string name="announcement_target_users_full">انتخاب یک یا چند کاربر</string>
+    <string name="announcement_target_branch_full">کاربران یک شعبه</string>
+    <string name="announcement_target_business_full">کاربران یک کسب‌وکار</string>
+    <string name="announcement_select_all">انتخاب همه</string>
+    <string name="announcement_clear_selection">پاک‌کردن انتخاب</string>
+    <string name="announcement_priority_label">اولویت و فوریت پیام</string>
+    <string name="announcement_content_label">متن پیام *</string>
+    <string name="announcement_sending">در حال ارسال پیام...</string>
+    <string name="announcement_search_users_hint">جست‌وجوی نام، شماره موبایل یا ایمیل...</string>
+    <string name="announcement_search_branches_hint">جست‌وجوی نام شعبه یا کسب‌وکار...</string>
+    <string name="announcement_search_businesses_hint">جست‌وجوی نام کسب‌وکار یا شهر...</string>
+    <string name="announcements_empty_state">تاکنون پیامی ارسال نشده است</string>
 </resources>

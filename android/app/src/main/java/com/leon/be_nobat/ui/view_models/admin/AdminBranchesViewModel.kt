@@ -10,6 +10,7 @@ import com.leon.be_nobat.domain.usecase.AdminDeleteBranchUseCase
 import com.leon.be_nobat.domain.usecase.AdminListBranchesUseCase
 import com.leon.be_nobat.domain.usecase.AdminToggleBranchActiveUseCase
 import com.leon.be_nobat.domain.usecase.AdminUpdateBranchUseCase
+import com.leon.be_nobat.helpers.PersianUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -19,11 +20,17 @@ data class AdminBranchesUiState(
     val loading: Boolean = false,
     val items: List<ManagementBranch> = emptyList(),
     val filteredItems: List<ManagementBranch> = emptyList(),
+    val selectedTab: String = "",
     val searchQuery: String = "",
     val total: Int = 0,
     val error: String? = null,
     val message: String? = null,
-)
+) {
+    val allCount: Int get() = items.size
+    val pendingCount: Int get() = items.count { !it.isApproved }
+    val activeCount: Int get() = items.count { it.isApproved && it.active }
+    val disabledCount: Int get() = items.count { it.isApproved && !it.active }
+}
 
 class AdminBranchesViewModel(
     private val listUseCase: AdminListBranchesUseCase,
@@ -47,36 +54,57 @@ class AdminBranchesViewModel(
                 _state.value = cur.copy(
                     loading = false,
                     items = page.items,
-                    filteredItems = applySearch(page.items, cur.searchQuery),
+                    filteredItems = applyFilters(page.items, cur.selectedTab, cur.searchQuery),
                     total = page.total,
                 )
             }
             .onFailure { e -> _state.value = _state.value.copy(loading = false, error = e.message) }
     }
 
+    fun setSelectedTab(tab: String) {
+        val cur = _state.value
+        _state.value = cur.copy(
+            selectedTab = tab,
+            filteredItems = applyFilters(cur.items, tab, cur.searchQuery),
+        )
+    }
+
     fun setSearchQuery(query: String) {
         val cur = _state.value
         _state.value = cur.copy(
             searchQuery = query,
-            filteredItems = applySearch(cur.items, query),
+            filteredItems = applyFilters(cur.items, cur.selectedTab, query),
         )
     }
 
-    private fun applySearch(items: List<ManagementBranch>, query: String): List<ManagementBranch> {
-        if (query.isBlank()) return items
-        val q = query.trim().lowercase()
-        return items.filter { b ->
-            b.name.lowercase().contains(q) ||
-                (b.businessName?.lowercase()?.contains(q) == true) ||
-                b.address.lowercase().contains(q)
+    private fun applyFilters(
+        items: List<ManagementBranch>,
+        selectedTab: String,
+        query: String,
+    ): List<ManagementBranch> {
+        var list = when (selectedTab) {
+            "pending" -> items.filter { !it.isApproved }
+            "active" -> items.filter { it.isApproved && it.active }
+            "disabled" -> items.filter { it.isApproved && !it.active }
+            else -> items
         }
+        if (query.isNotBlank()) {
+            val q = PersianUtils.toEnglishDigits(query).trim().lowercase()
+            list = list.filter { b ->
+                PersianUtils.toEnglishDigits(b.name).lowercase().contains(q) ||
+                    PersianUtils.toEnglishDigits(b.businessName).lowercase().contains(q) ||
+                    PersianUtils.toEnglishDigits(b.address).lowercase().contains(q) ||
+                    PersianUtils.toEnglishDigits(b.phone).lowercase().contains(q)
+            }
+        }
+        return list
     }
 
     fun toggleActive(id: String, active: Boolean) = viewModelScope.launch {
         toggleUseCase(id, active).onSuccess { updated ->
             val cur = _state.value
             val items = cur.items.map { if (it.id == id) updated else it }
-            _state.value = cur.copy(items = items, filteredItems = applySearch(items, cur.searchQuery), message = "updated")
+            _state.value = cur.copy(items = items, filteredItems = applyFilters(items, cur.selectedTab, cur.searchQuery), message = "updated")
         }.onFailure { e -> _state.value = _state.value.copy(error = e.message) }
     }
 
@@ -85,7 +113,7 @@ class AdminBranchesViewModel(
             .onSuccess { created ->
                 val cur = _state.value
                 val items = listOf(created) + cur.items
-                _state.value = cur.copy(items = items, filteredItems = applySearch(items, cur.searchQuery), message = "created")
+                _state.value = cur.copy(items = items, filteredItems = applyFilters(items, cur.selectedTab, cur.searchQuery), message = "created")
             }
             .onFailure { e -> _state.value = _state.value.copy(error = e.message) }
     }
@@ -95,7 +123,7 @@ class AdminBranchesViewModel(
             .onSuccess { updated ->
                 val cur = _state.value
                 val items = cur.items.map { if (it.id == id) updated else it }
-                _state.value = cur.copy(items = items, filteredItems = applySearch(items, cur.searchQuery), message = "updated")
+                _state.value = cur.copy(items = items, filteredItems = applyFilters(items, cur.selectedTab, cur.searchQuery), message = "updated")
             }
             .onFailure { e -> _state.value = _state.value.copy(error = e.message) }
     }
@@ -104,7 +132,7 @@ class AdminBranchesViewModel(
         deleteUseCase(id).onSuccess {
             val cur = _state.value
             val items = cur.items.filterNot { it.id == id }
-            _state.value = cur.copy(items = items, filteredItems = applySearch(items, cur.searchQuery), message = "deleted")
+            _state.value = cur.copy(items = items, filteredItems = applyFilters(items, cur.selectedTab, cur.searchQuery), message = "deleted")
         }.onFailure { e -> _state.value = _state.value.copy(error = e.message) }
     }
 
@@ -113,7 +141,7 @@ class AdminBranchesViewModel(
         approveBranchUseCase(id).onSuccess { updated ->
             val cur = _state.value
             val items = cur.items.map { if (it.id == id) updated else it }
-            _state.value = cur.copy(loading = false, items = items, filteredItems = applySearch(items, cur.searchQuery), message = "branch_approved")
+            _state.value = cur.copy(loading = false, items = items, filteredItems = applyFilters(items, cur.selectedTab, cur.searchQuery), message = "branch_approved")
         }.onFailure { e ->
             _state.value = _state.value.copy(loading = false, error = e.message)
         }

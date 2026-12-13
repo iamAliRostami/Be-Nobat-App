@@ -331,7 +331,7 @@ class HomeActivity : BaseActivity() {
                 putExtra("branchId", slotItem.branchId)
                 putExtra("businessName", slotItem.businessName)
                 putExtra("serviceId", slotItem.serviceId)
-                putExtra("selectedDate", slotItem.startsAt.substringBefore("T"))
+                putExtra("selectedDate", viewModel.state.value.todaySlotsDate.ifBlank { slotItem.startsAt.substringBefore("T") })
                 putExtra("slotStartsAt", slotItem.startsAt)
                 putExtra("slotResourceId", slotItem.resourceId)
             }

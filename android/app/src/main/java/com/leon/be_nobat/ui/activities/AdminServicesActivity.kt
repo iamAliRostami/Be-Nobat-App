@@ -1,8 +1,12 @@
 package com.leon.be_nobat.ui.activities
 
+import android.content.Context
 import android.os.Bundle
 import android.view.View
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import androidx.core.view.isVisible
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
@@ -47,6 +51,21 @@ class AdminServicesActivity : BaseActivity() {
         swipeRefresh = findViewById(R.id.swipeRefresh)
         swipeRefresh.setOnRefreshListener { viewModel.load() }
 
+        findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.adminSearchLayout)?.isVisible = true
+        val searchInput = findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.adminSearchInput)?.apply {
+            hint = "جست‌وجوی خدمت، کسب‌وکار، شعبه یا منبع..."
+            doAfterTextChanged { text -> viewModel.setQuery(text?.toString().orEmpty()) }
+            setOnEditorActionListener { v, actionId, _ ->
+                if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                    val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+                    imm?.hideSoftInputFromWindow(v.windowToken, 0)
+                    true
+                } else {
+                    false
+                }
+            }
+        }
+
         findViewById<View>(R.id.layoutAvailabilityToolbar)?.isVisible = true
         findViewById<View>(R.id.btnFilterResource)?.isVisible = false
         findViewById<com.google.android.material.button.MaterialButton>(R.id.btnFilterBusiness)?.setOnClickListener {
@@ -56,6 +75,7 @@ class AdminServicesActivity : BaseActivity() {
             showBranchFilterPicker()
         }
         findViewById<com.google.android.material.button.MaterialButton>(R.id.btnClearFilters)?.setOnClickListener {
+            searchInput?.setText("")
             viewModel.clearFilters()
         }
 
@@ -132,34 +152,52 @@ class AdminServicesActivity : BaseActivity() {
 
     private fun showBusinessFilterPicker() {
         val s = viewModel.state.value
-        val options = listOf(null to getString(R.string.filter_all_businesses)) +
-            s.businesses.map { it.id to it.name }
-        val labels = options.map { it.second }.toTypedArray()
-        val checkedIdx = options.indexOfFirst { it.first == s.selectedBusinessId }.coerceAtLeast(0)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.filter_business_title)
-            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
-                viewModel.setBusinessFilter(options[which].first)
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        val options = listOf(
+            com.leon.be_nobat.helpers.SearchablePickerDialog.PickerItem<String?>(
+                value = null,
+                label = getString(R.string.filter_all_businesses),
+            ),
+        ) + s.businesses.map { biz ->
+            com.leon.be_nobat.helpers.SearchablePickerDialog.PickerItem<String?>(
+                value = biz.id,
+                label = biz.name,
+                subtitle = "${biz.category} • ${biz.city}",
+            )
+        }
+        com.leon.be_nobat.helpers.SearchablePickerDialog.show(
+            context = this,
+            title = getString(R.string.filter_business_title),
+            items = options,
+            selectedValue = s.selectedBusinessId,
+            searchHint = "جست‌وجوی کسب‌وکار...",
+        ) { chosen ->
+            viewModel.setBusinessFilter(chosen.value)
+        }
     }
 
     private fun showBranchFilterPicker() {
         val s = viewModel.state.value
-        val options = listOf(null to getString(R.string.filter_all_branches)) +
-            s.filterBranches.map { it.id to it.name }
-        val labels = options.map { it.second }.toTypedArray()
-        val checkedIdx = options.indexOfFirst { it.first == s.selectedBranchId }.coerceAtLeast(0)
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.filter_branch_title)
-            .setSingleChoiceItems(labels, checkedIdx) { dialog, which ->
-                viewModel.setBranchFilter(options[which].first)
-                dialog.dismiss()
-            }
-            .setNegativeButton(android.R.string.cancel, null)
-            .show()
+        val options = listOf(
+            com.leon.be_nobat.helpers.SearchablePickerDialog.PickerItem<String?>(
+                value = null,
+                label = getString(R.string.filter_all_branches),
+            ),
+        ) + s.filterBranches.map { br ->
+            com.leon.be_nobat.helpers.SearchablePickerDialog.PickerItem<String?>(
+                value = br.id,
+                label = br.name,
+                subtitle = s.businessNames[br.businessId] ?: br.address.takeIf { it.isNotBlank() },
+            )
+        }
+        com.leon.be_nobat.helpers.SearchablePickerDialog.show(
+            context = this,
+            title = getString(R.string.filter_branch_title),
+            items = options,
+            selectedValue = s.selectedBranchId,
+            searchHint = "جست‌وجوی شعبه...",
+        ) { chosen ->
+            viewModel.setBranchFilter(chosen.value)
+        }
     }
 
     private class ServicesAdapter(

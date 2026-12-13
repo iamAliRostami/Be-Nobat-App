@@ -96,6 +96,9 @@ import com.leon.be_nobat.domain.usecase.PlatformListBusinessesUseCase
 import com.leon.be_nobat.domain.usecase.PlatformListCatalogUseCase
 import com.leon.be_nobat.domain.usecase.PlatformListCategoriesUseCase
 import com.leon.be_nobat.domain.usecase.PlatformListUsersUseCase
+import com.leon.be_nobat.domain.usecase.PlatformListPasswordResetsUseCase
+import com.leon.be_nobat.domain.usecase.PlatformResolvePasswordResetUseCase
+import com.leon.be_nobat.domain.usecase.PlatformRejectPasswordResetUseCase
 import com.leon.be_nobat.domain.usecase.PlatformResetPasswordUseCase
 import com.leon.be_nobat.domain.usecase.PlatformSetCatalogActiveUseCase
 import com.leon.be_nobat.domain.usecase.PlatformSetUserRolesUseCase
@@ -270,6 +273,7 @@ val useCaseModule = module {
     factory { PlatformListBusinessesUseCase(get()) }
     factory { PlatformCreateBusinessUseCase(get()) }
     factory { PlatformUpdateBusinessUseCase(get()) }
+    factory { PlatformAdjustBusinessPlanUseCase(get()) }
     factory { PlatformToggleBusinessActiveUseCase(get()) }
     factory { PlatformDeleteBusinessUseCase(get()) }
     factory { PlatformListCatalogUseCase(get()) }
@@ -287,6 +291,9 @@ val useCaseModule = module {
     factory { PlatformSetUserRolesUseCase(get()) }
     factory { PlatformToggleUserActiveUseCase(get()) }
     factory { PlatformResetPasswordUseCase(get()) }
+    factory { PlatformListPasswordResetsUseCase(get()) }
+    factory { PlatformResolvePasswordResetUseCase(get()) }
+    factory { PlatformRejectPasswordResetUseCase(get()) }
     factory { PlatformListBusinessRequestsUseCase(get()) }
     factory { PlatformApproveBusinessRequestUseCase(get()) }
     factory { PlatformRejectBusinessRequestUseCase(get()) }
@@ -319,10 +326,10 @@ val viewModelModule = module {
     viewModel { AdminSystemMessagesViewModel(get()) }
 
     // Platform
-    viewModel { PlatformBusinessesViewModel(get(), get(), get(), get(), get()) }
+    viewModel { PlatformBusinessesViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { PlatformCatalogViewModel(get(), get(), get(), get(), get(), get()) }
     viewModel { PlatformCategoriesViewModel(get(), get(), get(), get()) }
-    viewModel { PlatformAccessViewModel(get(), get(), get(), get(), get(), get()) }
+    viewModel { PlatformAccessViewModel(get(), get(), get(), get(), get(), get(), get(), get(), get()) }
     viewModel { PlatformRequestsViewModel(get(), get(), get(), get(), get()) }
     viewModel { PlatformMessagesViewModel(get()) }
     viewModel { PlatformAnnouncementsViewModel(get(), get()) }

@@ -28,6 +28,8 @@ abstract class BaseAdminAdapter<T>(
         b.btnQrCode.visibility = android.view.View.GONE
         b.btnAction3.visibility = android.view.View.GONE
         b.btnAction3.icon = null
+        b.btnAction4.visibility = android.view.View.GONE
+        b.btnAction4.icon = null
         b.btnAction1.icon = null
         b.btnAction2.icon = null
         b.actionRow.visibility = android.view.View.VISIBLE

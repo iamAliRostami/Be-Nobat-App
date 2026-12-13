@@ -58,10 +58,15 @@ class AdminBranchEditActivity : BaseActivity() {
 
     private var onImagePickedCallback: ((Uri) -> Unit)? = null
     private var pendingCropAspectRatio: Float = 0f
-    private val cropReceiptLauncher = registerForActivityResult(ImageCropContract()) { croppedUri: Uri? -> if (croppedUri != null) onImagePickedCallback?.invoke(croppedUri) }
+    private val cropImageLauncher = registerForActivityResult(ImageCropContract()) { croppedUri: Uri? -> if (croppedUri != null) onImagePickedCallback?.invoke(croppedUri) }
+    private val pickImageWithCropLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            cropImageLauncher.launch(ImageCropRequest(uri, aspectRatio = pendingCropAspectRatio))
+        }
+    }
     private val pickReceiptLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         if (uri != null) {
-            cropReceiptLauncher.launch(ImageCropRequest(uri, aspectRatio = pendingCropAspectRatio))
+            onImagePickedCallback?.invoke(uri)
         }
     }
 
@@ -495,7 +500,7 @@ class AdminBranchEditActivity : BaseActivity() {
                     onPickImage = { aspect, cb ->
                         pendingCropAspectRatio = aspect
                         onImagePickedCallback = cb
-                        pickReceiptLauncher.launch("image/*")
+                        pickImageWithCropLauncher.launch("image/*")
                     },
                 )
             }
@@ -512,7 +517,7 @@ class AdminBranchEditActivity : BaseActivity() {
                     onPickImage = { aspect, cb ->
                         pendingCropAspectRatio = aspect
                         onImagePickedCallback = cb
-                        pickReceiptLauncher.launch("image/*")
+                        pickImageWithCropLauncher.launch("image/*")
                     },
                 )
             }

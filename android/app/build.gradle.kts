@@ -15,13 +15,14 @@ val localProperties = Properties().apply {
 android {
     namespace = "com.leon.be_nobat"
     compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     defaultConfig {
         applicationId = "com.leon.be_nobat"
         minSdk = 24
         targetSdk = 37
-        versionCode = 8
-        versionName = "1.0.7"
+        versionCode = 10
+        versionName = "1.0.9"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
         // Default backend URL. Override via -PbackendUrl=... or local.properties.

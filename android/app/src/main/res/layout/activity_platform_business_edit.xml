@@ -596,6 +596,18 @@
                             android:textSize="12.5sp"
                             app:cornerRadius="10dp" />
                     </LinearLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/btnAdjustPlanQuick"
+                        style="@style/Widget.BeNobat.Button.Outlined"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="10dp"
+                        android:text="اصلاح سریع پلن / کسر یا افزودن دوره"
+                        android:textSize="13sp"
+                        android:visibility="gone"
+                        app:cornerRadius="10dp"
+                        tools:visibility="visible" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 

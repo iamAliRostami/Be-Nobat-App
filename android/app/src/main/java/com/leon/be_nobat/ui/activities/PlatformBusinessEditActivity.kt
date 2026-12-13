@@ -21,6 +21,7 @@ import com.leon.be_nobat.domain.model.ManagementBusiness
 import com.leon.be_nobat.domain.model.ManagementBusinessInput
 import com.leon.be_nobat.domain.model.WeeklyHours
 import com.leon.be_nobat.domain.repository.ManagementRepository
+import com.leon.be_nobat.domain.usecase.PlatformAdjustBusinessPlanUseCase
 import com.leon.be_nobat.domain.usecase.PlatformCreateBusinessUseCase
 import com.leon.be_nobat.domain.usecase.PlatformToggleBusinessActiveUseCase
 import com.leon.be_nobat.domain.usecase.PlatformUpdateBusinessUseCase
@@ -36,6 +37,7 @@ class PlatformBusinessEditActivity : BaseActivity() {
     private val managementRepository: ManagementRepository by inject()
     private val createBusinessUseCase: PlatformCreateBusinessUseCase by inject()
     private val updateBusinessUseCase: PlatformUpdateBusinessUseCase by inject()
+    private val adjustBusinessPlanUseCase: PlatformAdjustBusinessPlanUseCase by inject()
     private val toggleBusinessActiveUseCase: PlatformToggleBusinessActiveUseCase by inject()
 
     private val editingBusinessId: String?
@@ -79,6 +81,7 @@ class PlatformBusinessEditActivity : BaseActivity() {
     private lateinit var spinnerBusinessPlan: Spinner
     private lateinit var tvPlanExpiresAtValue: TextView
     private lateinit var btnSelectPlanExpiresAt: MaterialButton
+    private lateinit var btnAdjustPlanQuick: MaterialButton
     private lateinit var btnSave: MaterialButton
     private lateinit var btnCancel: MaterialButton
 
@@ -157,6 +160,7 @@ class PlatformBusinessEditActivity : BaseActivity() {
         spinnerBusinessPlan = findViewById(R.id.spinnerBusinessPlan)
         tvPlanExpiresAtValue = findViewById(R.id.tvPlanExpiresAtValue)
         btnSelectPlanExpiresAt = findViewById(R.id.btnSelectPlanExpiresAt)
+        btnAdjustPlanQuick = findViewById(R.id.btnAdjustPlanQuick)
         btnSave = findViewById(R.id.btnSave)
         btnCancel = findViewById(R.id.btnCancel)
 
@@ -252,6 +256,28 @@ class PlatformBusinessEditActivity : BaseActivity() {
                     selectedPlanExpiresIso = rawExpires
                     val jalali = com.leon.be_nobat.helpers.JalaliDateHelper.formatIsoToJalali(business.planExpiresAt)
                     tvPlanExpiresAtValue.text = "تاریخ پایان: ${com.leon.be_nobat.helpers.PersianUtils.toPersianDigits(jalali ?: rawExpires)}"
+                }
+                btnAdjustPlanQuick.isVisible = true
+                btnAdjustPlanQuick.setOnClickListener {
+                    val currentBiz = existingBusiness ?: return@setOnClickListener
+                    com.leon.be_nobat.helpers.PlatformPlanAdjustDialog.show(this@PlatformBusinessEditActivity, currentBiz) { adjustInput ->
+                        lifecycleScope.launch {
+                            adjustBusinessPlanUseCase(currentBiz.id, adjustInput).onSuccess { updated ->
+                                existingBusiness = updated
+                                val newPlanIdx = planOptions.indexOfFirst { it.first.equals(updated.planType, ignoreCase = true) }
+                                if (newPlanIdx >= 0) spinnerBusinessPlan.setSelection(newPlanIdx)
+                                val newRawExpires = updated.planExpiresAt?.take(10)
+                                if (!newRawExpires.isNullOrBlank()) {
+                                    selectedPlanExpiresIso = newRawExpires
+                                    val jalali = com.leon.be_nobat.helpers.JalaliDateHelper.formatIsoToJalali(updated.planExpiresAt)
+                                    tvPlanExpiresAtValue.text = "تاریخ پایان: ${com.leon.be_nobat.helpers.PersianUtils.toPersianDigits(jalali ?: newRawExpires)}"
+                                }
+                                Toast.makeText(this@PlatformBusinessEditActivity, "پلن و اشتراک با موفقیت اصلاح شد.", Toast.LENGTH_SHORT).show()
+                            }.onFailure { err ->
+                                showFeedback(mapErrorMessage(err.message), isError = true)
+                            }
+                        }
+                    }
                 }
 
                 switchBusinessActive.setOnCheckedChangeListener { _, isChecked ->

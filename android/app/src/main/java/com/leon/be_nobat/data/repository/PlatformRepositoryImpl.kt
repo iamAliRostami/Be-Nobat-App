@@ -12,6 +12,7 @@ import com.leon.be_nobat.domain.model.ManagementCreatedUser
 import com.leon.be_nobat.domain.model.ManagementUser
 import com.leon.be_nobat.domain.model.ManagementUserInput
 import com.leon.be_nobat.domain.model.ManagementRolesInput
+import com.leon.be_nobat.domain.model.PlatformPlanAdjustInput
 import com.leon.be_nobat.domain.model.PlatformResetPasswordResponse
 import com.leon.be_nobat.domain.repository.PlatformRepository
 import kotlinx.serialization.json.Json
@@ -39,6 +40,9 @@ class PlatformRepositoryImpl(
 
     override suspend fun updateBusiness(id: String, input: ManagementBusinessInput): Result<ManagementBusiness> =
         api.platformUpdateBusiness(id, encode(input))
+
+    override suspend fun adjustBusinessPlan(id: String, input: PlatformPlanAdjustInput): Result<ManagementBusiness> =
+        api.platformAdjustBusinessPlan(id, encode(input))
 
     override suspend fun setBusinessActive(id: String, active: Boolean): Result<ManagementBusiness> =
         api.platformSetBusinessActive(id, encodeActive(active))
@@ -95,6 +99,17 @@ class PlatformRepositoryImpl(
 
     override suspend fun resetUserPassword(id: String): Result<PlatformResetPasswordResponse> =
         api.platformResetUserPassword(id)
+
+    override suspend fun listPasswordResets(
+        status: String?, q: String?, page: Int, pageSize: Int,
+    ): Result<ApiPage<com.leon.be_nobat.domain.model.PasswordResetRequest>> =
+        api.platformListPasswordResets(status, q, page, pageSize)
+
+    override suspend fun resolvePasswordReset(id: String): Result<com.leon.be_nobat.domain.model.ResolvePasswordResetResponse> =
+        api.platformResolvePasswordReset(id)
+
+    override suspend fun rejectPasswordReset(id: String): Result<com.leon.be_nobat.domain.model.PasswordResetRequest> =
+        api.platformRejectPasswordReset(id)
 
     override suspend fun getPlatformPricing(): Result<com.leon.be_nobat.domain.model.PlatformPricing> =
         api.getPlatformPricingAdmin()

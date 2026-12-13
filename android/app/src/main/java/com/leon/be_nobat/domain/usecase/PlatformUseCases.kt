@@ -10,6 +10,7 @@ import com.leon.be_nobat.domain.model.ManagementCategoryInput
 import com.leon.be_nobat.domain.model.ManagementCreatedUser
 import com.leon.be_nobat.domain.model.ManagementUser
 import com.leon.be_nobat.domain.model.ManagementUserInput
+import com.leon.be_nobat.domain.model.PlatformPlanAdjustInput
 import com.leon.be_nobat.domain.model.PlatformResetPasswordResponse
 import com.leon.be_nobat.domain.repository.PlatformRepository
 
@@ -25,6 +26,10 @@ class PlatformCreateBusinessUseCase(private val repo: PlatformRepository) {
 
 class PlatformUpdateBusinessUseCase(private val repo: PlatformRepository) {
     suspend operator fun invoke(id: String, input: ManagementBusinessInput): Result<ManagementBusiness> = repo.updateBusiness(id, input)
+}
+
+class PlatformAdjustBusinessPlanUseCase(private val repo: PlatformRepository) {
+    suspend operator fun invoke(id: String, input: PlatformPlanAdjustInput): Result<ManagementBusiness> = repo.adjustBusinessPlan(id, input)
 }
 
 class PlatformToggleBusinessActiveUseCase(private val repo: PlatformRepository) {
@@ -101,6 +106,20 @@ class PlatformToggleUserActiveUseCase(private val repo: PlatformRepository) {
 
 class PlatformResetPasswordUseCase(private val repo: PlatformRepository) {
     suspend operator fun invoke(id: String): Result<PlatformResetPasswordResponse> = repo.resetUserPassword(id)
+}
+
+class PlatformListPasswordResetsUseCase(private val repo: PlatformRepository) {
+    suspend operator fun invoke(
+        status: String? = null, q: String? = null, page: Int = 1, pageSize: Int = 50,
+    ): Result<ApiPage<com.leon.be_nobat.domain.model.PasswordResetRequest>> = repo.listPasswordResets(status, q, page, pageSize)
+}
+
+class PlatformResolvePasswordResetUseCase(private val repo: PlatformRepository) {
+    suspend operator fun invoke(id: String): Result<com.leon.be_nobat.domain.model.ResolvePasswordResetResponse> = repo.resolvePasswordReset(id)
+}
+
+class PlatformRejectPasswordResetUseCase(private val repo: PlatformRepository) {
+    suspend operator fun invoke(id: String): Result<com.leon.be_nobat.domain.model.PasswordResetRequest> = repo.rejectPasswordReset(id)
 }
 
 class PlatformListBusinessRequestsUseCase(private val repo: PlatformRepository) {

@@ -11,6 +11,7 @@ import com.leon.be_nobat.domain.model.PlatformPricing
 import com.leon.be_nobat.domain.model.PlatformPricingInput
 import com.leon.be_nobat.domain.usecase.PlatformGetPricingUseCase
 import com.leon.be_nobat.domain.usecase.PlatformUpdatePricingUseCase
+import com.leon.be_nobat.helpers.PersianUtils
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -27,6 +28,11 @@ data class PlatformRequestsUiState(
     val pricing: PlatformPricing = PlatformPricing(),
     val savingPricing: Boolean = false,
 ) {
+    val allCount: Int get() = items.size
+    val pendingCount: Int get() = items.count { it.status.equals("Pending", ignoreCase = true) }
+    val approvedCount: Int get() = items.count { it.status.equals("Approved", ignoreCase = true) }
+    val rejectedCount: Int get() = items.count { it.status.equals("Rejected", ignoreCase = true) }
+
     val filteredItems: List<BusinessRequest>
         get() {
             var list = items
@@ -34,14 +40,18 @@ data class PlatformRequestsUiState(
                 list = list.filter { it.status.equals(selectedTab, ignoreCase = true) }
             }
             if (searchQuery.isNotBlank()) {
-                val q = searchQuery.trim().lowercase()
+                val q = PersianUtils.toEnglishDigits(searchQuery).trim().lowercase()
                 list = list.filter {
-                    it.businessName.lowercase().contains(q) ||
-                            it.city.lowercase().contains(q) ||
-                            it.category.lowercase().contains(q) ||
-                            it.contactPhone.lowercase().contains(q) ||
-                            (it.userDisplayName?.lowercase()?.contains(q) == true) ||
-                            (it.userPhoneNumber?.lowercase()?.contains(q) == true)
+                    PersianUtils.toEnglishDigits(it.businessName).lowercase().contains(q) ||
+                        PersianUtils.toEnglishDigits(it.city).lowercase().contains(q) ||
+                        PersianUtils.toEnglishDigits(it.category).lowercase().contains(q) ||
+                        PersianUtils.toEnglishDigits(it.contactPhone).lowercase().contains(q) ||
+                        PersianUtils.toEnglishDigits(it.applicantName).lowercase().contains(q) ||
+                        PersianUtils.toEnglishDigits(it.applicantPhone).lowercase().contains(q) ||
+                        PersianUtils.toEnglishDigits(it.userDisplayName).lowercase().contains(q) ||
+                        PersianUtils.toEnglishDigits(it.userPhoneNumber).lowercase().contains(q) ||
+                        PersianUtils.toEnglishDigits(it.firstBranchName).lowercase().contains(q) ||
+                        PersianUtils.toEnglishDigits(it.firstBranchAddress).lowercase().contains(q)
                 }
             }
             return list
@@ -67,7 +77,7 @@ class PlatformRequestsViewModel(
         val s = _state.value
         _state.value = s.copy(loading = true, error = null)
         loadPricing()
-        listUseCase(status = s.selectedTab.ifBlank { null }, q = s.searchQuery.ifBlank { null })
+        listUseCase(status = null, q = null, page = 1, pageSize = 200)
             .onSuccess { page: ApiPage<BusinessRequest> ->
                 _state.value = _state.value.copy(
                     loading = false,
@@ -82,7 +92,6 @@ class PlatformRequestsViewModel(
 
     fun setSelectedTab(status: String) {
         _state.value = _state.value.copy(selectedTab = status)
-        load()
     }
 
     fun setQuery(q: String) {

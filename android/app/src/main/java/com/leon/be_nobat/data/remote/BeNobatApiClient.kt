@@ -647,6 +647,10 @@ class BeNobatApiClient(
     suspend inline fun <reified T> platformUpdateBusiness(id: String, body: JsonObject): Result<T> =
         put("/platform/businesses/$id", body)
 
+    /** PUT /platform/businesses/{id}/plan. */
+    suspend inline fun <reified T> platformAdjustBusinessPlan(id: String, body: JsonObject): Result<T> =
+        put("/platform/businesses/$id/plan", body)
+
     /** PUT /platform/businesses/{id}/active. */
     suspend inline fun <reified T> platformSetBusinessActive(id: String, body: JsonObject): Result<T> =
         put("/platform/businesses/$id/active", body)
@@ -731,6 +735,23 @@ class BeNobatApiClient(
     suspend inline fun <reified T> platformResetUserPassword(id: String): Result<T> =
         postEmpty("/platform/users/$id/reset-password")
 
+    /** GET /platform/password-resets. */
+    suspend inline fun <reified T> platformListPasswordResets(
+        status: String? = null, q: String? = null, page: Int = 1, pageSize: Int = 50,
+    ): Result<T> = get("/platform/password-resets") {
+        status?.let { parameter("status", it) }
+        q?.let { parameter("q", it) }
+        parameter("page", page); parameter("pageSize", pageSize)
+    }
+
+    /** POST /platform/password-resets/{id}/resolve. */
+    suspend inline fun <reified T> platformResolvePasswordReset(id: String): Result<T> =
+        postEmpty("/platform/password-resets/$id/resolve")
+
+    /** POST /platform/password-resets/{id}/reject. */
+    suspend inline fun <reified T> platformRejectPasswordReset(id: String): Result<T> =
+        postEmpty("/platform/password-resets/$id/reject")
+
     /** GET /platform/pricing. */
     suspend inline fun <reified T> getPlatformPricingAdmin(): Result<T> = get("/platform/pricing")
 
@@ -795,13 +816,29 @@ class BeNobatApiClient(
     /** GET /platform/announcements */
     suspend inline fun <reified T> platformAnnouncements(): Result<T> = get("/platform/announcements")
 
+    /** GET /platform/announcement-targets */
+    suspend inline fun <reified T> platformAnnouncementTargets(): Result<T> = get("/platform/announcement-targets")
+
     /** POST /platform/announcements */
-    suspend inline fun <reified T> platformCreateAnnouncement(title: String, content: String, priority: String, targetUserId: String?): Result<T> =
+    suspend inline fun <reified T> platformCreateAnnouncement(
+        title: String,
+        content: String,
+        priority: String,
+        targetUserId: String? = null,
+        targetUserIds: List<String>? = null,
+        targetBranchId: String? = null,
+        targetBusinessId: String? = null,
+    ): Result<T> =
         post("/platform/announcements", buildJsonObject {
             put("title", title)
             put("content", content)
             put("priority", priority)
             targetUserId?.let { put("targetUserId", it) }
+            targetUserIds?.takeIf { it.isNotEmpty() }?.let { ids ->
+                put("targetUserIds", kotlinx.serialization.json.JsonArray(ids.map { kotlinx.serialization.json.JsonPrimitive(it) }))
+            }
+            targetBranchId?.let { put("targetBranchId", it) }
+            targetBusinessId?.let { put("targetBusinessId", it) }
         })
 
     /** DELETE /platform/announcements/{id} */

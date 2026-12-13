@@ -11,6 +11,7 @@ import com.leon.be_nobat.domain.model.ManagementCreatedUser
 import com.leon.be_nobat.domain.model.ManagementUser
 import com.leon.be_nobat.domain.model.ManagementUserInput
 import com.leon.be_nobat.domain.model.ManagementRolesInput
+import com.leon.be_nobat.domain.model.PlatformPlanAdjustInput
 import com.leon.be_nobat.domain.model.PlatformResetPasswordResponse
 
 /**
@@ -28,6 +29,7 @@ interface PlatformRepository {
 
     suspend fun createBusiness(input: ManagementBusinessInput): Result<ManagementBusiness>
     suspend fun updateBusiness(id: String, input: ManagementBusinessInput): Result<ManagementBusiness>
+    suspend fun adjustBusinessPlan(id: String, input: PlatformPlanAdjustInput): Result<ManagementBusiness>
     suspend fun setBusinessActive(id: String, active: Boolean): Result<ManagementBusiness>
     suspend fun deleteBusiness(id: String): Result<Unit>
 
@@ -72,6 +74,17 @@ interface PlatformRepository {
     suspend fun setUserRoles(id: String, input: ManagementRolesInput): Result<ManagementUser>
     suspend fun setUserActive(id: String, active: Boolean): Result<ManagementUser>
     suspend fun resetUserPassword(id: String): Result<PlatformResetPasswordResponse>
+
+    // password reset requests
+    suspend fun listPasswordResets(
+        status: String? = null,
+        q: String? = null,
+        page: Int = 1,
+        pageSize: Int = 50,
+    ): Result<ApiPage<com.leon.be_nobat.domain.model.PasswordResetRequest>>
+
+    suspend fun resolvePasswordReset(id: String): Result<com.leon.be_nobat.domain.model.ResolvePasswordResetResponse>
+    suspend fun rejectPasswordReset(id: String): Result<com.leon.be_nobat.domain.model.PasswordResetRequest>
 
     // platform pricing
     suspend fun getPlatformPricing(): Result<com.leon.be_nobat.domain.model.PlatformPricing>

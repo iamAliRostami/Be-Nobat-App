@@ -362,3 +362,13 @@ data class ReviewBusinessRequestInput(
 data class ApproveBusinessRequestInput(
     val planType: String? = null,
 )
+
+@Serializable
+data class PlatformPlanAdjustInput(
+    val planType: String? = null,
+    val mode: String = "set",
+    val planStartedAt: String? = null,
+    val planExpiresAt: String? = null,
+    val deltaMonths: Int = 0,
+    val deltaDays: Int = 0,
+)

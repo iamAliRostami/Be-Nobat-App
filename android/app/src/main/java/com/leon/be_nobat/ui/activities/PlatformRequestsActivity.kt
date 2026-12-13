@@ -48,6 +48,7 @@ class PlatformRequestsActivity : BaseActivity() {
     private val viewModel: PlatformRequestsViewModel by viewModel()
     private lateinit var adapter: RequestsAdapter
     private lateinit var swipeRefresh: SwipeRefreshLayout
+    private lateinit var statusTabs: TabLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -64,9 +65,9 @@ class PlatformRequestsActivity : BaseActivity() {
         swipeRefresh.setOnRefreshListener { viewModel.load() }
 
         // Setup Tabs (همه، در انتظار بررسی، تأیید شده، رد شده)
-        val tabs = findViewById<TabLayout>(R.id.statusTabs)
-        tabs.isVisible = true
-        tabs.removeAllTabs()
+        statusTabs = findViewById(R.id.statusTabs)
+        statusTabs.isVisible = true
+        statusTabs.removeAllTabs()
         val requestTabs = listOf(
             "" to getString(R.string.platform_tab_all),
             "Pending" to getString(R.string.platform_tab_pending),
@@ -74,14 +75,14 @@ class PlatformRequestsActivity : BaseActivity() {
             "Rejected" to getString(R.string.platform_tab_rejected),
         )
         requestTabs.forEach { (key, label) ->
-            tabs.addTab(tabs.newTab().setText(label).also { it.tag = key })
+            statusTabs.addTab(statusTabs.newTab().setText(label).also { it.tag = key })
         }
         val currentTab = viewModel.state.value.selectedTab
         val initialTabIndex = requestTabs.indexOfFirst { it.first == currentTab }
         if (initialTabIndex > 0) {
-            tabs.getTabAt(initialTabIndex)?.select()
+            statusTabs.getTabAt(initialTabIndex)?.select()
         }
-        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+        statusTabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) {
                 val key = (tab.tag as? String).orEmpty()
                 viewModel.setSelectedTab(key)
@@ -94,11 +95,10 @@ class PlatformRequestsActivity : BaseActivity() {
         findViewById<TextInputLayout>(R.id.adminSearchLayout)?.apply {
             isVisible = true
             findViewById<TextInputEditText>(R.id.adminSearchInput)?.apply {
-                hint = getString(R.string.search)
+                hint = getString(R.string.platform_requests_search_hint)
                 setText(viewModel.state.value.searchQuery)
                 doAfterTextChanged { text ->
                     viewModel.setQuery(text?.toString().orEmpty())
-                    adapter.submitList(viewModel.state.value.filteredItems)
                 }
                 setOnEditorActionListener { v, actionId, _ ->
                     if (actionId == EditorInfo.IME_ACTION_SEARCH) {
@@ -293,6 +293,13 @@ class PlatformRequestsActivity : BaseActivity() {
 
         renderAdminError(state.error) { viewModel.load() }
         adapter.submitList(state.filteredItems)
+
+        if (statusTabs.tabCount == 4) {
+            statusTabs.getTabAt(0)?.text = "${getString(R.string.platform_tab_all)} (${PersianUtils.toPersianDigits(state.allCount)})"
+            statusTabs.getTabAt(1)?.text = "${getString(R.string.platform_tab_pending)} (${PersianUtils.toPersianDigits(state.pendingCount)})"
+            statusTabs.getTabAt(2)?.text = "${getString(R.string.platform_tab_approved)} (${PersianUtils.toPersianDigits(state.approvedCount)})"
+            statusTabs.getTabAt(3)?.text = "${getString(R.string.platform_tab_rejected)} (${PersianUtils.toPersianDigits(state.rejectedCount)})"
+        }
 
         state.message?.let { msg ->
             val resId = when (msg) {

@@ -322,6 +322,7 @@
         <activity android:name=".ui.activities.PlatformRequestsActivity" android:exported="false" />
         <activity android:name=".ui.activities.PlatformMessagesActivity" android:exported="false" />
         <activity android:name=".ui.activities.PlatformAnnouncementsActivity" android:exported="false" />
+        <activity android:name=".ui.activities.PlatformSendAnnouncementActivity" android:exported="false" />
         <activity android:name=".ui.activities.PlatformSettingsActivity" android:exported="true" />
 
 

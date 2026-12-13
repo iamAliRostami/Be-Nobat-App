@@ -246,6 +246,7 @@ data class ManagementAppointment(
     val depositTrackingCode: String? = null,
     val depositReceiptUrl: String? = null,
     val depositPaidAt: String? = null,
+    val cancelledBy: String? = null,
 )
 
 @Serializable
@@ -324,6 +325,28 @@ data class ManagementCreatedUser(
 
 @Serializable
 data class PlatformResetPasswordResponse(
+    val userId: String = "",
+    val temporaryPassword: String = "",
+)
+
+@Serializable
+data class PasswordResetRequest(
+    val id: String = "",
+    val userId: String? = null,
+    val userDisplayName: String? = null,
+    val userEmail: String? = null,
+    val userPhoneNumber: String? = null,
+    val identifier: String = "",
+    val contactInfo: String? = null,
+    val status: String = "Pending",
+    val createdAt: String = "",
+    val resolvedAt: String? = null,
+    val adminNote: String? = null,
+)
+
+@Serializable
+data class ResolvePasswordResetResponse(
+    val request: PasswordResetRequest = PasswordResetRequest(),
     val userId: String = "",
     val temporaryPassword: String = "",
 )
@@ -510,6 +533,39 @@ data class PlatformAnnouncementDto(
     val targetUserName: String? = null,
     val targetUserPhone: String? = null,
     val createdAt: String = "",
+)
+
+@Serializable
+data class AnnouncementTargetUserDto(
+    val id: String = "",
+    val displayName: String = "",
+    val phoneNumber: String? = null,
+    val email: String? = null,
+    val roles: List<String> = emptyList(),
+)
+
+@Serializable
+data class AnnouncementTargetBusinessDto(
+    val id: String = "",
+    val name: String = "",
+    val city: String = "",
+    val memberCount: Int = 0,
+)
+
+@Serializable
+data class AnnouncementTargetBranchDto(
+    val id: String = "",
+    val businessId: String = "",
+    val name: String = "",
+    val businessName: String = "",
+    val memberCount: Int = 0,
+)
+
+@Serializable
+data class AnnouncementTargetsResponse(
+    val users: List<AnnouncementTargetUserDto> = emptyList(),
+    val businesses: List<AnnouncementTargetBusinessDto> = emptyList(),
+    val branches: List<AnnouncementTargetBranchDto> = emptyList(),
 )
 
 @Serializable

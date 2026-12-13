@@ -111,6 +111,19 @@
             tools:visibility="visible"
             tools:text="مشاهده فیش واریزی" />
 
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btnAction4"
+            style="@style/Widget.BeNobat.Button.Outlined"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:minHeight="38dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:textSize="13sp"
+            app:cornerRadius="12dp"
+            android:visibility="gone" />
+
         <LinearLayout
             android:id="@+id/actionRow"
             android:layout_width="match_parent"

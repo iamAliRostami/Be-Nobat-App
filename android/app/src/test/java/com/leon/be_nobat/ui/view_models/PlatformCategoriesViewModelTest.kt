@@ -121,6 +121,7 @@ class PlatformCategoriesViewModelTest {
             Result.success(ApiPage())
         override suspend fun createBusiness(input: ManagementBusinessInput): Result<ManagementBusiness> = TODO()
         override suspend fun updateBusiness(id: String, input: ManagementBusinessInput): Result<ManagementBusiness> = TODO()
+        override suspend fun adjustBusinessPlan(id: String, input: PlatformPlanAdjustInput): Result<ManagementBusiness> = TODO()
         override suspend fun setBusinessActive(id: String, active: Boolean): Result<ManagementBusiness> = TODO()
         override suspend fun deleteBusiness(id: String): Result<Unit> = TODO()
 
@@ -163,6 +164,10 @@ class PlatformCategoriesViewModelTest {
         override suspend fun setUserRoles(id: String, input: ManagementRolesInput): Result<ManagementUser> = TODO()
         override suspend fun setUserActive(id: String, active: Boolean): Result<ManagementUser> = TODO()
         override suspend fun resetUserPassword(id: String): Result<PlatformResetPasswordResponse> = TODO()
+        override suspend fun listPasswordResets(status: String?, q: String?, page: Int, pageSize: Int): Result<ApiPage<com.leon.be_nobat.domain.model.PasswordResetRequest>> =
+            Result.success(ApiPage())
+        override suspend fun resolvePasswordReset(id: String): Result<com.leon.be_nobat.domain.model.ResolvePasswordResetResponse> = TODO()
+        override suspend fun rejectPasswordReset(id: String): Result<com.leon.be_nobat.domain.model.PasswordResetRequest> = TODO()
 
         override suspend fun listBusinessRequests(status: String?, q: String?, page: Int, pageSize: Int): Result<ApiPage<BusinessRequest>> =
             Result.success(ApiPage())

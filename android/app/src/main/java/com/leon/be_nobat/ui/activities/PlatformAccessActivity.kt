@@ -23,8 +23,12 @@ import com.leon.be_nobat.R
 import com.leon.be_nobat.databinding.ItemAdminAppointmentBinding
 import com.leon.be_nobat.domain.model.ManagementUser
 import com.leon.be_nobat.domain.model.ManagementUserInput
+import com.leon.be_nobat.domain.model.PasswordResetRequest
 import com.leon.be_nobat.helpers.AdminFormDialog
 import com.leon.be_nobat.helpers.BaseActivity
+import com.leon.be_nobat.helpers.JalaliDateHelper
+import com.leon.be_nobat.helpers.PersianUtils
+import com.leon.be_nobat.helpers.StatusBadgeHelper
 import com.leon.be_nobat.ui.adapters.BaseAdminAdapter
 import com.leon.be_nobat.ui.adapters.simpleDiff
 import com.leon.be_nobat.ui.adapters.AdminViewHolder
@@ -38,6 +42,9 @@ class PlatformAccessActivity : BaseActivity() {
 
     private val viewModel: PlatformAccessViewModel by viewModel()
     private lateinit var adapter: UsersAdapter
+    private lateinit var resetAdapter: ResetRequestsAdapter
+    private lateinit var recyclerView: RecyclerView
+    private lateinit var statusTabs: TabLayout
     private lateinit var swipeRefresh: SwipeRefreshLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -67,27 +74,27 @@ class PlatformAccessActivity : BaseActivity() {
         swipeRefresh = findViewById(R.id.swipeRefresh)
         swipeRefresh.setOnRefreshListener { viewModel.load() }
 
-        // Setup Tabs (همه، مشتریان، مدیران، پرسنل، مدیران سامانه، غیرفعال)
-        val tabs = findViewById<TabLayout>(R.id.statusTabs)
-        tabs.isVisible = true
-        tabs.removeAllTabs()
+        // Setup Tabs (همه، مشتریان، مدیران، پرسنل، درخواست‌های ریست رمز، غیرفعال)
+        statusTabs = findViewById(R.id.statusTabs)
+        statusTabs.isVisible = true
+        statusTabs.removeAllTabs()
         val userTabs = listOf(
             "" to getString(R.string.tab_users_all),
             "Customer" to getString(R.string.tab_users_customers),
             "Manager" to getString(R.string.tab_users_managers),
             "Staff" to getString(R.string.tab_users_staff),
-            "PlatformAdmin" to getString(R.string.role_platform_admin),
+            PlatformAccessViewModel.TAB_PASSWORD_RESETS to getString(R.string.tab_users_password_resets),
             "Inactive" to getString(R.string.status_inactive),
         )
         userTabs.forEach { (key, label) ->
-            tabs.addTab(tabs.newTab().setText(label).also { it.tag = key })
+            statusTabs.addTab(statusTabs.newTab().setText(label).also { it.tag = key })
         }
         val currentTab = viewModel.state.value.selectedTab
         val initialTabIndex = userTabs.indexOfFirst { it.first == currentTab }
         if (initialTabIndex > 0) {
-            tabs.getTabAt(initialTabIndex)?.select()
+            statusTabs.getTabAt(initialTabIndex)?.select()
         }
-        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
+        statusTabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
             override fun onTabSelected(tab: TabLayout.Tab) {
                 val key = (tab.tag as? String).orEmpty()
                 viewModel.setSelectedTab(key)
@@ -120,7 +127,11 @@ class PlatformAccessActivity : BaseActivity() {
             onSetRole = { user -> showRoleDialog(user) },
             onResetPassword = { user -> viewModel.resetPassword(user.id) },
         )
-        findViewById<RecyclerView>(R.id.list).apply {
+        resetAdapter = ResetRequestsAdapter(
+            onResolve = { req -> viewModel.resolveResetRequest(req.id) },
+            onReject = { req -> viewModel.rejectResetRequest(req.id) },
+        )
+        recyclerView = findViewById<RecyclerView>(R.id.list).apply {
             layoutManager = LinearLayoutManager(this@PlatformAccessActivity)
             this.adapter = this@PlatformAccessActivity.adapter
         }
@@ -183,10 +194,40 @@ class PlatformAccessActivity : BaseActivity() {
 
     private fun render(state: PlatformAccessUiState) {
         swipeRefresh.isRefreshing = state.loading
-        findViewById<android.widget.ProgressBar>(R.id.loadingProgress).isVisible = state.loading && state.items.isEmpty()
-        findViewById<android.widget.TextView>(R.id.emptyStateText).isVisible = !state.loading && state.filteredItems.isEmpty()
+        val isResetTab = state.selectedTab == PlatformAccessViewModel.TAB_PASSWORD_RESETS
+        if (isResetTab) {
+            if (recyclerView.adapter !== resetAdapter) recyclerView.adapter = resetAdapter
+            resetAdapter.submitList(state.filteredResetRequests)
+            findViewById<android.widget.ProgressBar>(R.id.loadingProgress).isVisible = state.loading && state.filteredResetRequests.isEmpty()
+            findViewById<android.widget.TextView>(R.id.emptyStateText).isVisible = !state.loading && state.filteredResetRequests.isEmpty()
+        } else {
+            if (recyclerView.adapter !== adapter) recyclerView.adapter = adapter
+            adapter.submitList(state.filteredItems)
+            findViewById<android.widget.ProgressBar>(R.id.loadingProgress).isVisible = state.loading && state.items.isEmpty()
+            findViewById<android.widget.TextView>(R.id.emptyStateText).isVisible = !state.loading && state.filteredItems.isEmpty()
+        }
+
+        for (i in 0 until statusTabs.tabCount) {
+            val tab = statusTabs.getTabAt(i)
+            if (tab?.tag == PlatformAccessViewModel.TAB_PASSWORD_RESETS) {
+                if (state.pendingResetCount > 0) {
+                    tab.orCreateBadge.apply {
+                        number = state.pendingResetCount
+                        isVisible = true
+                    }
+                } else {
+                    tab.removeBadge()
+                }
+                break
+            }
+        }
+
         renderAdminError(state.error) { viewModel.load() }
-        adapter.submitList(state.filteredItems)
+
+        if (state.message == "reset_rejected") {
+            Snackbar.make(swipeRefresh, R.string.password_reset_rejected_msg, Snackbar.LENGTH_SHORT).show()
+            viewModel.clearMessage()
+        }
 
         state.temporaryPassword?.takeIf { state.message != "reset_done" }?.let { pwd ->
             MaterialAlertDialogBuilder(this)
@@ -242,6 +283,59 @@ class PlatformAccessActivity : BaseActivity() {
                 btnAction2.setOnClickListener { onResetPassword(item) }
                 root.setOnClickListener { onSetRole(item) }
                 root.setOnLongClickListener { onSetRole(item); true }
+            }
+        }
+    }
+
+    private class ResetRequestsAdapter(
+        private val onResolve: (PasswordResetRequest) -> Unit,
+        private val onReject: (PasswordResetRequest) -> Unit,
+    ) : BaseAdminAdapter<PasswordResetRequest>(simpleDiff({ a, b -> a.id == b.id }, { a, b -> a == b })) {
+        override fun bindHolder(holder: AdminViewHolder, item: PasswordResetRequest) {
+            holder.binding.apply {
+                val ctx = root.context
+                val isPending = item.status.equals("Pending", ignoreCase = true)
+                val isResolved = item.status.equals("Resolved", ignoreCase = true)
+                val (statusLabel, badgeStyle) = when {
+                    isPending -> ctx.getString(R.string.password_reset_status_pending) to StatusBadgeHelper.BadgeStyle.PENDING
+                    isResolved -> ctx.getString(R.string.password_reset_status_resolved) to StatusBadgeHelper.BadgeStyle.CONFIRMED
+                    else -> ctx.getString(R.string.password_reset_status_rejected) to StatusBadgeHelper.BadgeStyle.CANCELLED
+                }
+                StatusBadgeHelper.applyAppointmentStatusIndicator(
+                    viewStatusIndicator,
+                    if (isPending) "Pending" else if (isResolved) "Confirmed" else "Cancelled",
+                )
+                tvStatus.text = statusLabel
+                StatusBadgeHelper.applyBadgeStyle(tvStatus, badgeStyle)
+
+                tvTitle.text = item.userDisplayName?.takeIf { it.isNotBlank() }
+                    ?: ctx.getString(R.string.password_reset_unknown_user)
+
+                val contact = item.contactInfo?.takeIf { it.isNotBlank() } ?: item.identifier
+                val subtitleLines = buildList {
+                    if (item.identifier.isNotBlank()) add(item.identifier)
+                    add("☎ اطلاعات تماس: ${PersianUtils.toPersianDigits(contact)}")
+                }
+                tvSubtitle.text = subtitleLines.joinToString("\n")
+                tvSubtitle.isVisible = true
+
+                val createdJalali = item.createdAt.takeIf { it.isNotBlank() }?.let { JalaliDateHelper.formatIsoToJalali(it) } ?: item.createdAt
+                val bodyLines = mutableListOf("⏱ زمان ثبت: ${PersianUtils.toPersianDigits(createdJalali)}")
+                item.resolvedAt?.takeIf { it.isNotBlank() }?.let { resolvedIso ->
+                    val resolvedJalali = JalaliDateHelper.formatIsoToJalali(resolvedIso)
+                    val noteSuffix = item.adminNote?.takeIf { it.isNotBlank() }?.let { " — $it" }.orEmpty()
+                    bodyLines.add("✓ زمان بررسی: ${PersianUtils.toPersianDigits(resolvedJalali)}$noteSuffix")
+                }
+                tvBody.text = bodyLines.joinToString("\n")
+                tvBody.isVisible = true
+
+                actionRow.isVisible = isPending
+                if (isPending) {
+                    btnAction1.text = ctx.getString(R.string.password_reset_reject_btn)
+                    btnAction2.text = ctx.getString(R.string.password_reset_approve_btn)
+                    btnAction1.setOnClickListener { onReject(item) }
+                    btnAction2.setOnClickListener { onResolve(item) }
+                }
             }
         }
     }

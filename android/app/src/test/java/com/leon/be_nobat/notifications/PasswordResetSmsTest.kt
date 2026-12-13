@@ -30,6 +30,8 @@ class PasswordResetSmsTest {
         val repo = object : PlatformRepository by unused {
             override suspend fun listUsers(q: String?, role: String?, active: Boolean?, page: Int, pageSize: Int): Result<ApiPage<ManagementUser>> =
                 Result.success(ApiPage(items = listOf(user), total = 1))
+            override suspend fun listPasswordResets(status: String?, q: String?, page: Int, pageSize: Int): Result<ApiPage<com.leon.be_nobat.domain.model.PasswordResetRequest>> =
+                Result.success(ApiPage())
             override suspend fun resetUserPassword(id: String): Result<PlatformResetPasswordResponse> {
                 calls++
                 delay(100)
@@ -39,7 +41,10 @@ class PasswordResetSmsTest {
         }
         vm = PlatformAccessViewModel(PlatformListUsersUseCase(repo), PlatformCreateUserUseCase(repo),
             PlatformUpdateUserUseCase(repo), PlatformSetUserRolesUseCase(repo), PlatformToggleUserActiveUseCase(repo),
-            PlatformResetPasswordUseCase(repo))
+            PlatformResetPasswordUseCase(repo),
+            com.leon.be_nobat.domain.usecase.PlatformListPasswordResetsUseCase(repo),
+            com.leon.be_nobat.domain.usecase.PlatformResolvePasswordResetUseCase(repo),
+            com.leon.be_nobat.domain.usecase.PlatformRejectPasswordResetUseCase(repo))
         dispatcher.scheduler.advanceUntilIdle()
     }
     @After fun cleanup() { Dispatchers.resetMain() }

@@ -13,6 +13,7 @@ import android.widget.ArrayAdapter
 import android.widget.ImageView
 import android.widget.ProgressBar
 import android.widget.Spinner
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
@@ -68,7 +69,8 @@ class AdminBusinessEditActivity : BaseActivity() {
     private var selectedHeaderBase64: String? = null
 
     private lateinit var cardSelectBusiness: View
-    private lateinit var spinnerSelectBusiness: Spinner
+    private lateinit var tilSelectBusiness: TextInputLayout
+    private lateinit var etSelectBusiness: TextInputEditText
     private lateinit var ivLogoPreview: ImageView
     private lateinit var ivCoverPreview: ImageView
     private lateinit var cardBusinessPlan: View
@@ -147,6 +149,12 @@ class AdminBusinessEditActivity : BaseActivity() {
         }
     }
 
+    private val pickReceiptLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            onImagePickedCallback?.invoke(uri)
+        }
+    }
+
     private val cropAvatarLauncher = registerForActivityResult(ImageCropContract()) { croppedUri: Uri? ->
         croppedUri ?: return@registerForActivityResult
         currentAvatarViewerSource = croppedUri.toString()
@@ -208,7 +216,8 @@ class AdminBusinessEditActivity : BaseActivity() {
         )
 
         cardSelectBusiness = findViewById(R.id.cardSelectBusiness)
-        spinnerSelectBusiness = findViewById(R.id.spinnerSelectBusiness)
+        tilSelectBusiness = findViewById(R.id.tilSelectBusiness)
+        etSelectBusiness = findViewById(R.id.etSelectBusiness)
 
         ivLogoPreview = findViewById(R.id.ivLogoPreview)
         ivCoverPreview = findViewById(R.id.ivCoverPreview)
@@ -388,21 +397,30 @@ class AdminBusinessEditActivity : BaseActivity() {
 
             if (managedBusinesses.size > 1) {
                 cardSelectBusiness.isVisible = true
-                val bizNames = managedBusinesses.map { it.name }
-                val spinnerAdapter = ArrayAdapter(this@AdminBusinessEditActivity, android.R.layout.simple_spinner_item, bizNames).apply {
-                    setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item)
-                }
-                spinnerSelectBusiness.adapter = spinnerAdapter
-                spinnerSelectBusiness.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                    override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                        val selected = managedBusinesses.getOrNull(position) ?: return
-                        if (selected.id != editingBusinessId) {
-                            editingBusinessId = selected.id
-                            loadBusinessDetails(selected.id)
+                val openBusinessPicker = {
+                    val items = managedBusinesses.map { biz ->
+                        com.leon.be_nobat.helpers.SearchablePickerDialog.PickerItem(
+                            value = biz.id,
+                            label = biz.name,
+                            subtitle = "${biz.category} • ${biz.city}",
+                        )
+                    }
+                    com.leon.be_nobat.helpers.SearchablePickerDialog.show(
+                        context = this@AdminBusinessEditActivity,
+                        title = "انتخاب کسب‌وکار",
+                        items = items,
+                        selectedValue = editingBusinessId,
+                        searchHint = "جست‌وجوی کسب‌وکار...",
+                    ) { chosen ->
+                        etSelectBusiness.setText(chosen.label)
+                        if (chosen.value != editingBusinessId) {
+                            editingBusinessId = chosen.value
+                            loadBusinessDetails(chosen.value)
                         }
                     }
-                    override fun onNothingSelected(parent: AdapterView<*>?) {}
                 }
+                etSelectBusiness.setOnClickListener { openBusinessPicker() }
+                tilSelectBusiness.setEndIconOnClickListener { openBusinessPicker() }
             } else {
                 cardSelectBusiness.isVisible = false
             }
@@ -424,9 +442,9 @@ class AdminBusinessEditActivity : BaseActivity() {
             }
 
             editingBusinessId = targetId
-            val idx = managedBusinesses.indexOfFirst { it.id == targetId }
-            if (idx >= 0 && managedBusinesses.size > 1) {
-                spinnerSelectBusiness.setSelection(idx)
+            val selectedBiz = managedBusinesses.firstOrNull { it.id == targetId }
+            if (selectedBiz != null && managedBusinesses.size > 1) {
+                etSelectBusiness.setText(selectedBiz.name)
             }
 
             loadBusinessDetails(targetId)
@@ -705,55 +723,42 @@ class AdminBusinessEditActivity : BaseActivity() {
                 showFeedback(it.message ?: "خطا در دریافت تعرفه‌ها", isError = true)
                 return@launch
             }
-            val dp = resources.displayMetrics.density
-            val pad = (16 * dp).toInt()
             val activeBranches = if (business.activeBranchesCount > 0) business.activeBranchesCount else 1
             val plans = listOf(
                 Triple("Monthly", "۱ ماهه (عادی)", 1),
-                Triple("Quarterly", "۳ ماهه (${pricing.discountPercent3Months}٪ تخفیف)", 3),
-                Triple("SemiAnnual", "۶ ماهه (${pricing.discountPercent6Months}٪ تخفیف)", 6),
-                Triple("Annual", "۱ ساله (${pricing.discountPercent12Months}٪ تخفیف)", 12),
+                Triple("Quarterly", "۳ ماهه (${PersianUtils.toPersianDigits(pricing.discountPercent3Months)}٪ تخفیف)", 3),
+                Triple("SemiAnnual", "۶ ماهه (${PersianUtils.toPersianDigits(pricing.discountPercent6Months)}٪ تخفیف)", 6),
+                Triple("Annual", "۱ ساله (${PersianUtils.toPersianDigits(pricing.discountPercent12Months)}٪ تخفیف)", 12),
             )
             var selectedIdx = 1
             var receiptBase64: String? = null
-
-            val root = android.widget.LinearLayout(this@AdminBusinessEditActivity).apply {
-                orientation = android.widget.LinearLayout.VERTICAL
-                setPadding(pad, (10 * dp).toInt(), pad, 0)
-            }
-            val spPlan = Spinner(this@AdminBusinessEditActivity).apply {
-                adapter = ArrayAdapter(
-                    this@AdminBusinessEditActivity,
-                    android.R.layout.simple_spinner_item,
-                    plans.map { it.second },
-                ).apply { setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item) }
-                setSelection(selectedIdx)
-            }
-            val tvCost = android.widget.TextView(this@AdminBusinessEditActivity).apply {
-                setPadding(0, (8 * dp).toInt(), 0, (8 * dp).toInt())
-                textSize = 13f
-            }
-            val tvBank = android.widget.TextView(this@AdminBusinessEditActivity).apply {
-                text = buildString {
-                    if (!pricing.cardNumber.isNullOrBlank()) append("شماره کارت: ${pricing.cardNumber}")
-                    if (!pricing.accountHolder.isNullOrBlank()) append(" (${pricing.accountHolder})")
-                    if (!pricing.iban.isNullOrBlank()) append("\nشبا: ${pricing.iban}")
-                }.ifBlank { "اطلاعات حساب بانکی در تنظیمات سامانه ثبت نشده است." }
-                textSize = 12f
-                setPadding(0, 0, 0, (8 * dp).toInt())
-            }
-            val tilTracking = TextInputLayout(this@AdminBusinessEditActivity).apply { hint = "کد پیگیری تراکنش (اختیاری)" }
-            val etTracking = TextInputEditText(this@AdminBusinessEditActivity)
-            tilTracking.addView(etTracking)
-
             val isPlatform = isPlatformAdmin()
-            val btnPickReceipt = MaterialButton(this@AdminBusinessEditActivity, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = if (isPlatform) "انتخاب تصویر فیش واریزی (اختیاری برای مدیر کل)" else "انتخاب تصویر فیش واریزی *"
-                layoutParams = android.widget.LinearLayout.LayoutParams(
-                    android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
-                    android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
-                ).apply { topMargin = (8 * dp).toInt() }
-            }
+
+            val dialogView = android.view.LayoutInflater.from(this@AdminBusinessEditActivity)
+                .inflate(R.layout.dialog_renew_plan, null)
+
+            val tvSubtitle = dialogView.findViewById<TextView>(R.id.tvRenewSubtitle)
+            val actvPlan = dialogView.findViewById<android.widget.AutoCompleteTextView>(R.id.actvRenewPlan)
+            val tvCostLabel = dialogView.findViewById<TextView>(R.id.tvRenewCostLabel)
+            val tvCostValue = dialogView.findViewById<TextView>(R.id.tvRenewCostValue)
+            val layoutBankCardRow = dialogView.findViewById<View>(R.id.layoutBankCardRow)
+            val tvBankCard = dialogView.findViewById<TextView>(R.id.tvBankCard)
+            val btnCopyCard = dialogView.findViewById<android.widget.ImageButton>(R.id.btnCopyCard)
+            val layoutBankIbanRow = dialogView.findViewById<View>(R.id.layoutBankIbanRow)
+            val tvBankIban = dialogView.findViewById<TextView>(R.id.tvBankIban)
+            val btnCopyIban = dialogView.findViewById<android.widget.ImageButton>(R.id.btnCopyIban)
+            val tvBankEmpty = dialogView.findViewById<TextView>(R.id.tvBankEmpty)
+            val etTracking = dialogView.findViewById<TextInputEditText>(R.id.etRenewTracking)
+            val btnPickReceipt = dialogView.findViewById<MaterialButton>(R.id.btnRenewPickReceipt)
+            val btnCancel = dialogView.findViewById<MaterialButton>(R.id.btnRenewCancel)
+            val btnConfirm = dialogView.findViewById<MaterialButton>(R.id.btnRenewConfirm)
+
+            tvSubtitle.text = "${business.name} • ${PersianUtils.toPersianDigits(activeBranches)} شعبه فعال"
+
+            val planLabels = plans.map { it.second }
+            actvPlan.setAdapter(ArrayAdapter(this@AdminBusinessEditActivity, android.R.layout.simple_list_item_1, planLabels))
+            actvPlan.setText(planLabels[selectedIdx], false)
+            actvPlan.setOnClickListener { actvPlan.showDropDown() }
 
             fun updateCost() {
                 val (_, _, months) = plans[selectedIdx]
@@ -765,15 +770,51 @@ class AdminBusinessEditActivity : BaseActivity() {
                 }
                 val monthly = pricing.baseBusinessPrice + (activeBranches - 1).coerceAtLeast(0) * pricing.extraBranchPrice
                 val total = (monthly * months * (100 - discount) / 100.0).toLong()
-                tvCost.text = "مبلغ قابل پرداخت ($activeBranches شعبه): ${PersianUtils.toPersianDigits(String.format("%,d", total))} تومان"
+                tvCostLabel.text = "مبلغ قابل پرداخت (${PersianUtils.toPersianDigits(activeBranches)} شعبه)"
+                tvCostValue.text = "${PersianUtils.toPersianDigits(String.format("%,d", total))} تومان"
             }
             updateCost()
-            spPlan.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, pos: Int, id: Long) {
-                    selectedIdx = pos
-                    updateCost()
+
+            actvPlan.setOnItemClickListener { _, _, pos, _ ->
+                selectedIdx = pos
+                updateCost()
+            }
+
+            fun copyToClipboard(label: String, text: String) {
+                val cm = getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText(label, text))
+                Toast.makeText(this@AdminBusinessEditActivity, "$label کپی شد", Toast.LENGTH_SHORT).show()
+            }
+
+            val cardNum = pricing.cardNumber?.trim().orEmpty()
+            val holder = pricing.accountHolder?.trim().orEmpty()
+            val iban = pricing.iban?.trim().orEmpty()
+
+            if (cardNum.isNotEmpty()) {
+                layoutBankCardRow.visibility = View.VISIBLE
+                tvBankCard.text = buildString {
+                    append("شماره کارت: $cardNum")
+                    if (holder.isNotEmpty()) append(" ($holder)")
                 }
-                override fun onNothingSelected(parent: AdapterView<*>?) {}
+                btnCopyCard.setOnClickListener { copyToClipboard("شماره کارت", cardNum) }
+            } else {
+                layoutBankCardRow.visibility = View.GONE
+            }
+
+            if (iban.isNotEmpty()) {
+                layoutBankIbanRow.visibility = View.VISIBLE
+                tvBankIban.text = "شبا: $iban"
+                btnCopyIban.setOnClickListener { copyToClipboard("شماره شبا", iban) }
+            } else {
+                layoutBankIbanRow.visibility = View.GONE
+            }
+
+            tvBankEmpty.visibility = if (cardNum.isEmpty() && iban.isEmpty()) View.VISIBLE else View.GONE
+
+            btnPickReceipt.text = if (isPlatform) {
+                "انتخاب تصویر فیش واریزی (اختیاری)"
+            } else {
+                "انتخاب تصویر فیش واریزی *"
             }
             btnPickReceipt.setOnClickListener {
                 pendingCropAspectRatio = 0f
@@ -781,51 +822,58 @@ class AdminBusinessEditActivity : BaseActivity() {
                     lifecycleScope.launch {
                         processImage(uri) { b64, _ ->
                             receiptBase64 = b64
-                            btnPickReceipt.text = "✓ فیش انتخاب شد (تغییر)"
+                            btnPickReceipt.text = "✓ تصویر فیش انتخاب شد (تغییر)"
+                            btnPickReceipt.strokeColor = androidx.core.content.ContextCompat.getColorStateList(
+                                this@AdminBusinessEditActivity,
+                                R.color.colorPrimary,
+                            )
+                            btnPickReceipt.backgroundTintList = androidx.core.content.ContextCompat.getColorStateList(
+                                this@AdminBusinessEditActivity,
+                                R.color.plan_calc_card_bg,
+                            )
                         }
                     }
                 }
-                pickGenericLauncher.launch("image/*")
+                pickReceiptLauncher.launch("image/*")
             }
 
-            root.addView(spPlan)
-            root.addView(tvCost)
-            root.addView(tvBank)
-            root.addView(tilTracking)
-            root.addView(btnPickReceipt)
+            btnConfirm.text = if (isPlatform) "تمدید فوری" else "ارسال درخواست"
 
-            com.google.android.material.dialog.MaterialAlertDialogBuilder(this@AdminBusinessEditActivity)
-                .setTitle("تمدید یا ارتقای پلن")
-                .setView(root)
-                .setPositiveButton(if (isPlatform) "تمدید فوری" else "ارسال درخواست") { _, _ ->
-                    val b64 = receiptBase64
-                    if (!isPlatform && b64.isNullOrBlank()) {
-                        showFeedback("لطفاً تصویر فیش واریزی را انتخاب کنید.", isError = true)
-                        return@setPositiveButton
-                    }
-                    val (planKey, _, months) = plans[selectedIdx]
-                    lifecycleScope.launch {
-                        managementRepository.renewBusinessPlan(
-                            business.id,
-                            BusinessRenewInput(
-                                planType = planKey,
-                                planDurationMonths = months,
-                                trackingCode = etTracking.text?.toString()?.trim(),
-                                contentType = "image/jpeg",
-                                dataBase64 = b64.orEmpty(),
-                            ),
-                        ).onSuccess {
-                            showFeedback(if (isPlatform) "اشتراک کسب‌وکار با موفقیت تمدید شد." else "درخواست تمدید پلن با موفقیت ثبت شد.")
-                            if (isPlatform) {
-                                loadBusinessDetails(business.id)
-                            }
-                        }.onFailure {
-                            showFeedback(it.message ?: "خطا در ثبت درخواست تمدید", isError = true)
+            val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this@AdminBusinessEditActivity)
+                .setView(dialogView)
+                .create()
+
+            btnCancel.setOnClickListener { dialog.dismiss() }
+            btnConfirm.setOnClickListener {
+                val b64 = receiptBase64
+                if (!isPlatform && b64.isNullOrBlank()) {
+                    Toast.makeText(this@AdminBusinessEditActivity, "لطفاً تصویر فیش واریزی را انتخاب کنید.", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                dialog.dismiss()
+                val (planKey, _, months) = plans[selectedIdx]
+                lifecycleScope.launch {
+                    managementRepository.renewBusinessPlan(
+                        business.id,
+                        BusinessRenewInput(
+                            planType = planKey,
+                            planDurationMonths = months,
+                            trackingCode = etTracking.text?.toString()?.trim(),
+                            contentType = "image/jpeg",
+                            dataBase64 = b64.orEmpty(),
+                        ),
+                    ).onSuccess {
+                        showFeedback(if (isPlatform) "اشتراک کسب‌وکار با موفقیت تمدید شد." else "درخواست تمدید پلن با موفقیت ثبت شد.")
+                        if (isPlatform) {
+                            loadBusinessDetails(business.id)
                         }
+                    }.onFailure {
+                        showFeedback(it.message ?: "خطا در ثبت درخواست تمدید", isError = true)
                     }
                 }
-                .setNegativeButton(android.R.string.cancel, null)
-                .show()
+            }
+
+            dialog.show()
         }
     }
 

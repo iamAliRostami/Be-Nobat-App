@@ -1,14 +1,12 @@
 ﻿package com.leon.be_nobat.ui.activities
 
+import android.app.Activity
 import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.ArrayAdapter
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.Spinner
 import android.widget.TextView
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.isVisible
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
@@ -21,8 +19,6 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.floatingactionbutton.FloatingActionButton
-import com.google.android.material.textfield.TextInputEditText
-import com.google.android.material.textfield.TextInputLayout
 import com.leon.be_nobat.R
 import com.leon.be_nobat.domain.model.PlatformAnnouncementDto
 import com.leon.be_nobat.helpers.BaseActivity
@@ -37,6 +33,14 @@ class PlatformAnnouncementsActivity : BaseActivity() {
     private val viewModel: PlatformAnnouncementsViewModel by viewModel()
     private lateinit var adapter: AnnouncementsAdapter
     private lateinit var swipeRefresh: SwipeRefreshLayout
+
+    private val sendAnnouncementLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            viewModel.load()
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -63,7 +67,9 @@ class PlatformAnnouncementsActivity : BaseActivity() {
         findViewById<FloatingActionButton>(R.id.fabAdd)?.apply {
             isVisible = true
             contentDescription = getString(R.string.action_send_announcement)
-            setOnClickListener { showSendAnnouncementDialog() }
+            setOnClickListener {
+                sendAnnouncementLauncher.launch(PlatformSendAnnouncementActivity.createIntent(this@PlatformAnnouncementsActivity))
+            }
         }
     }
 
@@ -81,7 +87,7 @@ class PlatformAnnouncementsActivity : BaseActivity() {
 
         val emptyView = findViewById<TextView>(R.id.emptyStateText)
         emptyView?.isVisible = !state.loading && state.items.isEmpty()
-        emptyView?.text = "تاکنون هیچ اعلانی ارسال نشده است."
+        emptyView?.text = getString(R.string.announcements_empty_state)
 
         findViewById<View>(R.id.cardError)?.isVisible = state.error != null
         findViewById<TextView>(R.id.tvError)?.text = state.error
@@ -91,80 +97,6 @@ class PlatformAnnouncementsActivity : BaseActivity() {
 
     private fun formatDisplayDate(iso: String): String {
         return com.leon.be_nobat.helpers.AppDateFormatter.formatDateTime(iso, getCurrentLanguage())
-    }
-
-    private fun showSendAnnouncementDialog() {
-        val view = layoutInflater.inflate(R.layout.dialog_send_announcement, null)
-        val etTitle = view.findViewById<TextInputEditText>(R.id.etTitle)
-        val etContent = view.findViewById<TextInputEditText>(R.id.etContent)
-        val rgPriority = view.findViewById<RadioGroup>(R.id.rgPriority)
-        val rgTarget = view.findViewById<RadioGroup>(R.id.rgTarget)
-        val layoutTargetUser = view.findViewById<TextInputLayout>(R.id.layoutTargetUser)
-        val etTargetUser = view.findViewById<TextInputEditText>(R.id.etTargetUser)
-
-        val users = viewModel.state.value.users
-        var selectedUserId: String? = null
-
-        val userLabels = users.map { user ->
-            val phone = user.phoneNumber.orEmpty().ifBlank { user.email ?: "بدون تماس" }
-            val localizedPhone = if (getCurrentLanguage() == "en") phone else com.leon.be_nobat.helpers.PersianUtils.toPersianDigits(phone)
-            "${user.displayName} ($localizedPhone)"
-        }
-
-        val openUserPicker = {
-            if (users.isEmpty()) {
-                showToast("کاربری برای انتخاب یافت نشد.")
-            } else {
-                val currentIdx = users.indexOfFirst { it.id == selectedUserId }
-                MaterialAlertDialogBuilder(this)
-                    .setTitle(R.string.select_target_user)
-                    .setSingleChoiceItems(userLabels.toTypedArray(), if (currentIdx >= 0) currentIdx else 0) { dialog, which ->
-                        val chosen = users[which]
-                        selectedUserId = chosen.id
-                        etTargetUser.setText(userLabels[which])
-                        dialog.dismiss()
-                    }
-                    .setNegativeButton(R.string.action_cancel, null)
-                    .show()
-            }
-        }
-
-        etTargetUser.setOnClickListener { openUserPicker() }
-        layoutTargetUser.setEndIconOnClickListener { openUserPicker() }
-
-        rgTarget.setOnCheckedChangeListener { _, checkedId ->
-            layoutTargetUser.isVisible = checkedId == R.id.rbTargetSingle
-            if (checkedId == R.id.rbTargetSingle && selectedUserId == null && users.isNotEmpty()) {
-                selectedUserId = users.first().id
-                etTargetUser.setText(userLabels.first())
-            }
-        }
-
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.action_send_announcement)
-            .setView(view)
-            .setPositiveButton(R.string.action_send_announcement) { _, _ ->
-                val title = etTitle.text.toString().trim()
-                val content = etContent.text.toString().trim()
-                val priority = when (rgPriority.checkedRadioButtonId) {
-                    R.id.rbUrgent -> "Urgent"
-                    R.id.rbImportant -> "Important"
-                    else -> "Normal"
-                }
-
-                val targetUserId = if (rgTarget.checkedRadioButtonId == R.id.rbTargetSingle) {
-                    selectedUserId
-                } else null
-
-                if (title.isBlank()) {
-                    showToast(getString(R.string.msg_invalid_input))
-                    return@setPositiveButton
-                }
-
-                viewModel.sendAnnouncement(title, content, priority, targetUserId)
-            }
-            .setNegativeButton(R.string.action_cancel, null)
-            .show()
     }
 
     private fun showDeleteConfirmDialog(item: PlatformAnnouncementDto) {

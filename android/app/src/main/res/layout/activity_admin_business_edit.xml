@@ -120,31 +120,28 @@
                     app:strokeWidth="1dp"
                     tools:visibility="visible">
 
-                    <LinearLayout
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/tilSelectBusiness"
+                        style="@style/Widget.BeNobat.TextInputLayout"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:gravity="center_vertical"
-                        android:orientation="horizontal"
-                        android:paddingHorizontal="14dp"
-                        android:paddingVertical="10dp">
+                        android:hint="انتخاب کسب‌وکار"
+                        android:padding="12dp"
+                        app:endIconDrawable="@drawable/ic_arrow_drop_down"
+                        app:endIconMode="custom">
 
-                        <TextView
-                            android:layout_width="wrap_content"
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/etSelectBusiness"
+                            android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginEnd="10dp"
-                            android:text="انتخاب کسب‌وکار:"
-                            android:textAppearance="@style/TextAppearance.BeNobat.Body"
-                            android:textSize="13sp"
-                            android:textStyle="bold" />
-
-                        <Spinner
-                            android:id="@+id/spinnerSelectBusiness"
-                            android:layout_width="0dp"
-                            android:layout_height="42dp"
-                            android:layout_weight="1"
-                            android:background="@drawable/bg_day_tab_unselected"
-                            android:paddingHorizontal="8dp" />
-                    </LinearLayout>
+                            android:clickable="true"
+                            android:cursorVisible="false"
+                            android:focusable="false"
+                            android:focusableInTouchMode="false"
+                            android:inputType="none"
+                            android:maxLines="1"
+                            android:textSize="14sp" />
+                    </com.google.android.material.textfield.TextInputLayout>
                 </com.google.android.material.card.MaterialCardView>
 
                 <!-- Card 0.5: Plan Status & Renewal -->

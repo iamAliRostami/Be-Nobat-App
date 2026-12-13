@@ -79,7 +79,10 @@ internal fun DemoDatabaseState.slots(
         val blockedRules = rules.filterNot { it.isAvailable }
         val occupied = appointments.filter { it.resourceId == r.id && it.status in listOf("Pending", "Confirmed", "Completed") && it.startsAt.startsWith(date) }
 
-        generateSequence(open) { it + 15 * 60000L }.takeWhile { it + duration * 60000L <= close }.mapNotNull { start ->
+        val slotList = mutableListOf<Slot>()
+        var start = open
+        val stepMillis = 15 * 60000L
+        while (start + duration * 60000L <= close) {
             val end = start + duration * 60000L
             val inStandardHours = windows.any {
                 start >= midnight + WeeklyHours.seconds(it.startsAt) * 1000L && end <= midnight + WeeklyHours.seconds(it.endsAt) * 1000L
@@ -91,18 +94,32 @@ internal fun DemoDatabaseState.slots(
             val isBlocked = blockedRules.any {
                 start < midnight + timeToMillis(it.endsAt) && end > midnight + timeToMillis(it.startsAt)
             }
-            val isOccupied = occupied.any {
+            val overlappingOccupied = occupied.filter {
                 start < demoMillis(it.endsAt) && end > demoMillis(it.startsAt)
             }
 
-            if (!isOpen || isBlocked) null
-            else if (!includePastSlots && start <= System.currentTimeMillis()) null
-            else if (isOccupied) {
-                Slot(resourceId = r.id, resourceName = r.name, startsAt = demoFormat(start), endsAt = demoFormat(end), isAvailable = false, status = "Booked")
-            } else {
-                Slot(resourceId = r.id, resourceName = r.name, startsAt = demoFormat(start), endsAt = demoFormat(end), isAvailable = true, status = "Available")
+            if (!isOpen || isBlocked) {
+                start += stepMillis
+                continue
             }
-        }.toList()
+            if (!includePastSlots && start <= System.currentTimeMillis()) {
+                start = if (overlappingOccupied.isNotEmpty()) {
+                    maxOf(start + stepMillis, overlappingOccupied.maxOf { demoMillis(it.endsAt) })
+                } else {
+                    start + stepMillis
+                }
+                continue
+            }
+            if (overlappingOccupied.isNotEmpty()) {
+                slotList.add(Slot(resourceId = r.id, resourceName = r.name, startsAt = demoFormat(start), endsAt = demoFormat(end), isAvailable = false, status = "Booked"))
+                val maxBusyEnd = overlappingOccupied.maxOf { demoMillis(it.endsAt) }
+                start = if (maxBusyEnd > start) maxBusyEnd else start + stepMillis
+            } else {
+                slotList.add(Slot(resourceId = r.id, resourceName = r.name, startsAt = demoFormat(start), endsAt = demoFormat(end), isAvailable = true, status = "Available"))
+                start += stepMillis
+            }
+        }
+        slotList
     }.groupBy { it.startsAt }.map { (startsAt, group) ->
         if (resourceId.isNullOrBlank()) {
             group.firstOrNull { it.isAvailable } ?: group.first()

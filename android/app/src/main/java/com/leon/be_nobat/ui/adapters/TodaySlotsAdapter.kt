@@ -19,7 +19,11 @@ class TodaySlotsAdapter(
     companion object {
         val DIFF = object : DiffUtil.ItemCallback<TodaySlotItem>() {
             override fun areItemsTheSame(a: TodaySlotItem, b: TodaySlotItem): Boolean =
-                a.businessId == b.businessId && a.serviceId == b.serviceId && a.startsAt == b.startsAt
+                a.businessId == b.businessId &&
+                    a.branchId == b.branchId &&
+                    a.serviceId == b.serviceId &&
+                    a.resourceId == b.resourceId &&
+                    a.startsAt == b.startsAt
 
             override fun areContentsTheSame(a: TodaySlotItem, b: TodaySlotItem): Boolean = a == b
         }

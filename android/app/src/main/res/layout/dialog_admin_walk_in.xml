@@ -122,7 +122,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="6dp"
-                android:hint="ارائه‌دهنده (اختیاری)"
+                android:hint="ارائه‌دهنده / کارمند *"
                 app:endIconMode="custom"
                 app:endIconDrawable="@drawable/ic_arrow_drop_down">
 

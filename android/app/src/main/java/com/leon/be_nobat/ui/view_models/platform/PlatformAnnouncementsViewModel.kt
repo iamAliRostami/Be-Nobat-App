@@ -3,7 +3,10 @@ package com.leon.be_nobat.ui.view_models.platform
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.leon.be_nobat.data.remote.BeNobatApiClient
-import com.leon.be_nobat.domain.model.ManagementUser
+import com.leon.be_nobat.domain.model.AnnouncementTargetBranchDto
+import com.leon.be_nobat.domain.model.AnnouncementTargetBusinessDto
+import com.leon.be_nobat.domain.model.AnnouncementTargetUserDto
+import com.leon.be_nobat.domain.model.AnnouncementTargetsResponse
 import com.leon.be_nobat.domain.model.PlatformAnnouncementDto
 import com.leon.be_nobat.domain.usecase.PlatformListUsersUseCase
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -15,8 +18,11 @@ import kotlinx.serialization.json.JsonObject
 data class PlatformAnnouncementsUiState(
     val loading: Boolean = false,
     val isSending: Boolean = false,
+    val sentSuccess: Boolean = false,
     val items: List<PlatformAnnouncementDto> = emptyList(),
-    val users: List<ManagementUser> = emptyList(),
+    val users: List<AnnouncementTargetUserDto> = emptyList(),
+    val businesses: List<AnnouncementTargetBusinessDto> = emptyList(),
+    val branches: List<AnnouncementTargetBranchDto> = emptyList(),
     val error: String? = null,
     val successMessage: String? = null,
 )
@@ -31,7 +37,7 @@ class PlatformAnnouncementsViewModel(
 
     init {
         load()
-        loadUsers()
+        loadTargets()
     }
 
     fun load() = viewModelScope.launch {
@@ -51,38 +57,82 @@ class PlatformAnnouncementsViewModel(
             }
     }
 
-    fun loadUsers() = viewModelScope.launch {
-        listUsersUseCase()
-            .onSuccess { page ->
-                _state.value = _state.value.copy(users = page.items)
+    fun loadTargets() = viewModelScope.launch {
+        apiClient.platformAnnouncementTargets<AnnouncementTargetsResponse>()
+            .onSuccess { res ->
+                _state.value = _state.value.copy(
+                    users = res.users,
+                    businesses = res.businesses,
+                    branches = res.branches,
+                )
+            }
+            .onFailure {
+                // Fallback: filter users locally to management-panel roles only
+                val managementRoles = setOf("PlatformAdmin", "Owner", "Manager", "Staff")
+                listUsersUseCase(pageSize = 200)
+                    .onSuccess { page ->
+                        val filtered = page.items
+                            .filter { u -> u.roles.any { it in managementRoles } }
+                            .map { u ->
+                                AnnouncementTargetUserDto(
+                                    id = u.id,
+                                    displayName = u.displayName,
+                                    phoneNumber = u.phoneNumber,
+                                    email = u.email,
+                                    roles = u.roles,
+                                )
+                            }
+                        _state.value = _state.value.copy(users = filtered)
+                    }
             }
     }
 
-    fun sendAnnouncement(title: String, content: String, priority: String, targetUserId: String?) = viewModelScope.launch {
+    fun sendAnnouncement(
+        title: String,
+        content: String,
+        priority: String,
+        targetUserId: String? = null,
+        targetUserIds: List<String>? = null,
+        targetBranchId: String? = null,
+        targetBusinessId: String? = null,
+    ) = viewModelScope.launch {
         if (title.isBlank()) {
-            _state.value = _state.value.copy(error = "عنوان پیام الزامی است.")
+            _state.value = _state.value.copy(error = "عنوان پیام را وارد نمایید.")
             return@launch
         }
         if (content.isBlank()) {
-            _state.value = _state.value.copy(error = "متن پیام الزامی است.")
+            _state.value = _state.value.copy(error = "متن پیام را وارد نمایید.")
             return@launch
         }
 
-        _state.value = _state.value.copy(isSending = true, error = null, successMessage = null)
-        apiClient.platformCreateAnnouncement<JsonObject>(title, content, priority, targetUserId)
+        _state.value = _state.value.copy(isSending = true, sentSuccess = false, error = null, successMessage = null)
+        apiClient.platformCreateAnnouncement<JsonObject>(
+            title = title,
+            content = content,
+            priority = priority,
+            targetUserId = targetUserId,
+            targetUserIds = targetUserIds,
+            targetBranchId = targetBranchId,
+            targetBusinessId = targetBusinessId,
+        )
             .onSuccess {
                 _state.value = _state.value.copy(
                     isSending = false,
-                    successMessage = "پیام با موفقیت ارسال گردید.",
+                    sentSuccess = true,
+                    successMessage = "پیام با موفقیت برای کاربران ارسال شد.",
                 )
                 load()
             }
             .onFailure { e ->
                 _state.value = _state.value.copy(
                     isSending = false,
-                    error = e.message ?: "خطا در ارسال پیام",
+                    error = e.message ?: "خطا در ارسال پیام. لطفاً دوباره تلاش کنید.",
                 )
             }
+    }
+
+    fun clearTransientState() {
+        _state.value = _state.value.copy(sentSuccess = false, error = null, successMessage = null)
     }
 
     fun delete(id: String) = viewModelScope.launch {

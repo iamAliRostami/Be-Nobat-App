@@ -102,6 +102,65 @@ class DemoPlatformRepository(private val dataStore: DemoDataStore, private val t
         }
     }
 
+    override suspend fun adjustBusinessPlan(id: String, input: PlatformPlanAdjustInput): Result<ManagementBusiness> = runCatching {
+        simulateNetworkDelay()
+        requireAdmin()
+        dataStore.update { s ->
+            val old = s.businesses.firstOrNull { it.id == id } ?: error("کسب‌وکار مورد نظر یافت نشد.")
+            val now = java.time.Instant.now().atOffset(java.time.ZoneOffset.UTC)
+            val newPlanType = input.planType?.takeIf { it.isNotBlank() } ?: old.planType ?: "Trial7Days"
+            val oldStart = old.planStartedAt?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() } ?: now
+            val newStart = input.planStartedAt?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() } ?: oldStart
+            val oldExpiry = old.planExpiresAt?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() } ?: now
+
+            fun addDuration(start: java.time.OffsetDateTime, plan: String): java.time.OffsetDateTime = when (plan) {
+                "Trial7Days" -> start.plusDays(7)
+                "Quarterly" -> start.plusMonths(3)
+                "SemiAnnual" -> start.plusMonths(6)
+                "Annual" -> start.plusMonths(12)
+                else -> start.plusMonths(1)
+            }
+
+            val finalStart: java.time.OffsetDateTime
+            val finalExpiry: java.time.OffsetDateTime
+            when (input.mode.lowercase()) {
+                "from_now" -> {
+                    finalStart = input.planStartedAt?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() } ?: now
+                    finalExpiry = addDuration(finalStart, newPlanType)
+                }
+                "from_start" -> {
+                    finalStart = newStart
+                    finalExpiry = addDuration(finalStart, newPlanType)
+                }
+                "adjust" -> {
+                    finalStart = newStart
+                    finalExpiry = oldExpiry.plusMonths(input.deltaMonths.toLong()).plusDays(input.deltaDays.toLong())
+                }
+                else -> {
+                    finalStart = newStart
+                    finalExpiry = input.planExpiresAt?.let { runCatching { java.time.OffsetDateTime.parse(it) }.getOrNull() } ?: oldExpiry
+                }
+            }
+
+            val daysLeft = kotlin.math.ceil(java.time.Duration.between(now, finalExpiry).toHours() / 24.0).toInt()
+            val value = old.copy(
+                planType = newPlanType,
+                planStartedAt = finalStart.toString(),
+                planExpiresAt = finalExpiry.toString(),
+                daysUntilPlanExpiration = daysLeft,
+                isPlanExpired = finalExpiry.isBefore(now),
+            )
+            val branches = s.branches.map { br ->
+                if (br.businessId == id) br.copy(
+                    planType = newPlanType,
+                    planExpiresAt = finalExpiry.toString(),
+                    isPlanExpired = finalExpiry.isBefore(now),
+                ) else br
+            }
+            s.copy(businesses = s.businesses.map { if (it.id == id) value else it }, branches = branches) to value
+        }
+    }
+
     override suspend fun setBusinessActive(id: String, active: Boolean): Result<ManagementBusiness> = runCatching {
         simulateNetworkDelay()
         requireAdmin()
@@ -357,6 +416,26 @@ class DemoPlatformRepository(private val dataStore: DemoDataStore, private val t
                 temporaryPassword = "Demo1234!"
             )
         }
+    }
+
+    override suspend fun listPasswordResets(
+        status: String?, q: String?, page: Int, pageSize: Int,
+    ): Result<ApiPage<PasswordResetRequest>> = runCatching {
+        simulateNetworkDelay()
+        requireAdmin()
+        ApiPage(emptyList(), page, pageSize, 0)
+    }
+
+    override suspend fun resolvePasswordReset(id: String): Result<ResolvePasswordResetResponse> = runCatching {
+        simulateNetworkDelay()
+        requireAdmin()
+        error("درخواست یافت نشد.")
+    }
+
+    override suspend fun rejectPasswordReset(id: String): Result<PasswordResetRequest> = runCatching {
+        simulateNetworkDelay()
+        requireAdmin()
+        error("درخواست یافت نشد.")
     }
 
     override suspend fun getPlatformPricing(): Result<PlatformPricing> = runCatching {

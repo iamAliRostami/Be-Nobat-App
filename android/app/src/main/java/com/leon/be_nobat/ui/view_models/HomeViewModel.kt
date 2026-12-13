@@ -214,60 +214,63 @@ class HomeViewModel(
                     businesses = pageRes.getOrNull()?.items.orEmpty()
                 }
 
-                val sdfTehran = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply {
-                    timeZone = TimeZone.getTimeZone("Asia/Tehran")
-                }
-                val nowTime = sdfTehran.format(Date())
+                val nowMillis = System.currentTimeMillis()
 
-                // Check up to top 6 businesses
-                val sampleBusinesses = businesses.take(6)
+                // Check up to top 10 businesses
+                val sampleBusinesses = businesses.take(10)
                 val results = sampleBusinesses.map { biz ->
                     async {
                         slotsSemaphore.withPermit {
                             val businessSlots = mutableListOf<TodaySlotItem>()
                             ensureActive()
                             val branches = listBranchesUseCase?.invoke(biz.id)?.getOrNull()?.items.orEmpty()
-                            val branch = branches.firstOrNull() ?: return@withPermit emptyList<TodaySlotItem>()
-                            ensureActive()
-                            val services = listBranchServicesUseCase?.invoke(biz.id, branch.id)?.getOrNull()?.items.orEmpty()
-                            val selectedServices = services.take(2)
-                            for (srv in selectedServices) {
+                            val targetBranches = branches.take(2)
+                            if (targetBranches.isEmpty()) return@withPermit emptyList<TodaySlotItem>()
+                            for (branch in targetBranches) {
                                 ensureActive()
-                                val slotsResp = getSlotsUseCase?.invoke(biz.id, branch.id, srv.id, targetDate, null)?.getOrNull()
-                                val rawSlots = slotsResp?.slots.orEmpty()
-                                for (slot in rawSlots) {
-                                    if (!forTomorrow && slot.startsAt <= nowTime) {
-                                        continue
-                                    }
-                                    val rawTime = slot.startsAt.substringAfter("T").take(5)
-                                    val persianTime = PersianUtils.toPersianDigits(rawTime)
-                                    businessSlots.add(
-                                        TodaySlotItem(
-                                            businessId = biz.id,
-                                            businessName = biz.name,
-                                            city = biz.city,
-                                            category = biz.category,
-                                            branchId = branch.id,
-                                            branchName = branch.name,
-                                            serviceId = srv.id,
-                                            serviceName = srv.name,
-                                            serviceDurationMinutes = srv.durationMinutes,
-                                            price = srv.price,
-                                            currency = srv.currency,
-                                            resourceId = slot.resourceId,
-                                            resourceName = slot.resourceName,
-                                            startsAt = slot.startsAt,
-                                            endsAt = slot.endsAt,
-                                            timeLabel = persianTime,
-                                            requiresApproval = biz.requiresApproval,
+                                val services = listBranchServicesUseCase?.invoke(biz.id, branch.id)?.getOrNull()?.items.orEmpty()
+                                val selectedServices = services.take(3)
+                                for (srv in selectedServices) {
+                                    ensureActive()
+                                    val slotsResp = getSlotsUseCase?.invoke(biz.id, branch.id, srv.id, targetDate, null)?.getOrNull()
+                                    val rawSlots = slotsResp?.slots.orEmpty()
+                                    for (slot in rawSlots) {
+                                        if (!slot.isAvailable) {
+                                            continue
+                                        }
+                                        val startMillis = JalaliDateHelper.parseIsoToCalendar(slot.startsAt)?.timeInMillis
+                                        if (!forTomorrow && startMillis != null && startMillis <= nowMillis) {
+                                            continue
+                                        }
+                                        val persianTime = JalaliDateHelper.formatIsoTime(slot.startsAt)
+                                        businessSlots.add(
+                                            TodaySlotItem(
+                                                businessId = biz.id,
+                                                businessName = biz.name,
+                                                city = biz.city,
+                                                category = biz.category,
+                                                branchId = branch.id,
+                                                branchName = branch.name,
+                                                serviceId = srv.id,
+                                                serviceName = srv.name,
+                                                serviceDurationMinutes = srv.durationMinutes,
+                                                price = srv.price,
+                                                currency = srv.currency,
+                                                resourceId = slot.resourceId,
+                                                resourceName = slot.resourceName,
+                                                startsAt = slot.startsAt,
+                                                endsAt = slot.endsAt,
+                                                timeLabel = persianTime,
+                                                requiresApproval = biz.requiresApproval,
+                                            )
                                         )
-                                    )
+                                    }
                                 }
                             }
                             businessSlots
                         }
                     }
-                }.awaitAll().flatten().sortedBy { it.startsAt }
+                }.awaitAll().flatten().sortedBy { JalaliDateHelper.parseIsoToCalendar(it.startsAt)?.timeInMillis ?: Long.MAX_VALUE }
                 ensureActive()
                 val cat = _state.value.todaySlotsCategoryFilter
                 val cty = _state.value.todaySlotsCityFilter
