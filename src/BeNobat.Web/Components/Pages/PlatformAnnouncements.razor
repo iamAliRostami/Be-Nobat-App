@@ -72,30 +72,89 @@
                                 <small>پیام برای تمام کاربران دارای نقش مدیریت یا پرسنل ارسال خواهد شد.</small>
                             </div>
                         </label>
-                        <label class="target-option @(inputModel.TargetType == "single" ? "selected" : "")">
-                            <input type="radio" name="targetType" checked="@(inputModel.TargetType == "single")" @onchange="@(() => SetTargetType("single"))" />
+                        <label class="target-option @(inputModel.TargetType == "users" ? "selected" : "")">
+                            <input type="radio" name="targetType" checked="@(inputModel.TargetType == "users")" @onchange="@(() => SetTargetType("users"))" />
                             <div class="target-option-content">
-                                <strong>یک مدیر یا کاربر خاص</strong>
-                                <small>پیام فقط در کارتابل کاربر منتخب نمایش داده می‌شود.</small>
+                                <strong>انتخاب یک یا چند کاربر</strong>
+                                <small>انتخاب تکی یا گروهی از بین کاربران دارای دسترسی پنل مدیریت.</small>
+                            </div>
+                        </label>
+                        <label class="target-option @(inputModel.TargetType == "branch" ? "selected" : "")">
+                            <input type="radio" name="targetType" checked="@(inputModel.TargetType == "branch")" @onchange="@(() => SetTargetType("branch"))" />
+                            <div class="target-option-content">
+                                <strong>کاربران یک شعبه</strong>
+                                <small>ارسال پیام به تمام مدیران و پرسنل یک شعبه مشخص.</small>
+                            </div>
+                        </label>
+                        <label class="target-option @(inputModel.TargetType == "business" ? "selected" : "")">
+                            <input type="radio" name="targetType" checked="@(inputModel.TargetType == "business")" @onchange="@(() => SetTargetType("business"))" />
+                            <div class="target-option-content">
+                                <strong>کاربران یک کسب‌وکار</strong>
+                                <small>ارسال پیام به تمام مدیران و پرسنل تمام شعب یک کسب‌وکار.</small>
                             </div>
                         </label>
                     </div>
 
-                    @if (inputModel.TargetType == "single")
+                    @if (inputModel.TargetType == "users")
                     {
                         <div class="select-user-box">
-                            <label class="sub-label">انتخاب کاربر گیرنده:</label>
-                            <select class="form-control user-select" @bind="TargetUserIdString">
-                                <option value="">-- لطفاً یک کاربر را انتخاب کنید --</option>
-                                @foreach (var u in adminUsers)
+                            <label class="sub-label">جست‌وجو و انتخاب کاربران دارای دسترسی مدیریت:</label>
+                            <input type="text" class="form-control target-search-input" placeholder="جست‌وجوی نام، شماره موبایل یا ایمیل..." @bind="userSearchQuery" @bind:event="oninput" />
+                            <div class="target-actions-row">
+                                <div class="target-actions-btns">
+                                    <button type="button" class="chip" @onclick="SelectAllFilteredUsers">انتخاب همه</button>
+                                    <button type="button" class="chip" @onclick="ClearSelectedUsers">پاک‌کردن انتخاب</button>
+                                </div>
+                                <span class="target-count-badge">@selectedUserIds.Count کاربر انتخاب شده</span>
+                            </div>
+                            <div class="multi-user-list">
+                                @if (!FilteredAdminUsers.Any())
                                 {
-                                    <option value="@u.Id">@u.DisplayName (@(u.PhoneNumber ?? u.Email ?? "بدون شماره"))</option>
+                                    <p class="empty-target-msg">کاربر مدیریتی با این مشخصات یافت نشد.</p>
+                                }
+                                else
+                                {
+                                    @foreach (var u in FilteredAdminUsers)
+                                    {
+                                        var isChecked = selectedUserIds.Contains(u.Id);
+                                        <label class="multi-user-item @(isChecked ? "checked" : "")">
+                                            <input type="checkbox" checked="@isChecked" @onchange="() => ToggleUserSelection(u.Id)" />
+                                            <span class="multi-user-name">@u.DisplayName</span>
+                                            <span class="multi-user-contact" dir="ltr">@(u.PhoneNumber ?? u.Email ?? "بدون شماره")</span>
+                                        </label>
+                                    }
+                                }
+                            </div>
+                        </div>
+                    }
+                    else if (inputModel.TargetType == "branch")
+                    {
+                        <div class="select-user-box">
+                            <label class="sub-label">انتخاب شعبه:</label>
+                            <input type="text" class="form-control target-search-input" placeholder="جست‌وجوی نام شعبه یا کسب‌وکار..." @bind="branchSearchQuery" @bind:event="oninput" />
+                            <select class="form-control user-select" @bind="TargetBranchIdString">
+                                <option value="">-- لطفاً یک شعبه را انتخاب کنید --</option>
+                                @foreach (var br in FilteredBranches)
+                                {
+                                    var count = GetBranchMemberCount(br.Id);
+                                    <option value="@br.Id">@(br.Business?.Name) - @br.Name (@count کاربر)</option>
                                 }
                             </select>
-                            @if (inputModel.TargetType == "single" && (!inputModel.TargetUserId.HasValue || inputModel.TargetUserId == Guid.Empty))
-                            {
-                                <span class="field-error">لطفاً کاربر گیرنده را از لیست بالا انتخاب کنید.</span>
-                            }
+                        </div>
+                    }
+                    else if (inputModel.TargetType == "business")
+                    {
+                        <div class="select-user-box">
+                            <label class="sub-label">انتخاب کسب‌وکار:</label>
+                            <input type="text" class="form-control target-search-input" placeholder="جست‌وجوی نام کسب‌وکار یا شهر..." @bind="businessSearchQuery" @bind:event="oninput" />
+                            <select class="form-control user-select" @bind="TargetBusinessIdString">
+                                <option value="">-- لطفاً یک کسب‌وکار را انتخاب کنید --</option>
+                                @foreach (var biz in FilteredBusinesses)
+                                {
+                                    var count = GetBusinessMemberCount(biz.Id);
+                                    <option value="@biz.Id">@biz.Name (@count کاربر)</option>
+                                }
+                            </select>
                         </div>
                     }
                 </div>
@@ -396,6 +455,66 @@
     font-weight: 600;
     margin-bottom: 0.4rem;
 }
+.target-search-input {
+    margin-bottom: 0.55rem;
+}
+.target-actions-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.55rem;
+    flex-wrap: wrap;
+}
+.target-actions-btns {
+    display: flex;
+    gap: 0.4rem;
+}
+.target-count-badge {
+    font-size: 0.78rem;
+    font-weight: 700;
+    color: #0f766e;
+}
+.multi-user-list {
+    max-height: 230px;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.25rem;
+    background: var(--surface);
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+}
+.multi-user-item {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    padding: 0.45rem 0.65rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.85rem;
+}
+.multi-user-item:hover {
+    background: rgba(15, 118, 110, 0.06);
+}
+.multi-user-item.checked {
+    background: rgba(15, 118, 110, 0.1);
+}
+.multi-user-name {
+    font-weight: 600;
+    flex: 1;
+}
+.multi-user-contact {
+    font-size: 0.78rem;
+    color: var(--text-secondary);
+}
+.empty-target-msg {
+    margin: 0.75rem;
+    text-align: center;
+    font-size: 0.82rem;
+    color: var(--text-secondary);
+}
 .priority-selector {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
@@ -664,6 +783,13 @@
 @code {
     private BroadcastFormModel inputModel = new();
     private List<AppUser> adminUsers = [];
+    private List<Business> businesses = [];
+    private List<Branch> branches = [];
+    private List<(Guid UserId, Guid BranchId, Guid BusinessId)> activeMemberships = [];
+    private HashSet<Guid> selectedUserIds = [];
+    private string userSearchQuery = "";
+    private string branchSearchQuery = "";
+    private string businessSearchQuery = "";
     private List<AdminBroadcastMessage> sentMessages = [];
     private bool isLoadingHistory = true;
     private bool isSending = false;
@@ -671,11 +797,38 @@
     private string? errorMessage;
     private Guid currentAdminId;
 
-    public string? TargetUserIdString
+    public string? TargetBranchIdString
     {
-        get => inputModel.TargetUserId?.ToString();
-        set => inputModel.TargetUserId = Guid.TryParse(value, out var g) ? g : null;
+        get => inputModel.TargetBranchId?.ToString();
+        set => inputModel.TargetBranchId = Guid.TryParse(value, out var g) ? g : null;
     }
+
+    public string? TargetBusinessIdString
+    {
+        get => inputModel.TargetBusinessId?.ToString();
+        set => inputModel.TargetBusinessId = Guid.TryParse(value, out var g) ? g : null;
+    }
+
+    private IEnumerable<AppUser> FilteredAdminUsers => string.IsNullOrWhiteSpace(userSearchQuery)
+        ? adminUsers
+        : adminUsers.Where(u =>
+            $"{u.DisplayName} {u.PhoneNumber} {u.Email}".Contains(userSearchQuery.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private IEnumerable<Branch> FilteredBranches => string.IsNullOrWhiteSpace(branchSearchQuery)
+        ? branches
+        : branches.Where(b =>
+            $"{b.Name} {b.Business?.Name}".Contains(branchSearchQuery.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private IEnumerable<Business> FilteredBusinesses => string.IsNullOrWhiteSpace(businessSearchQuery)
+        ? businesses
+        : businesses.Where(b =>
+            $"{b.Name} {b.City}".Contains(businessSearchQuery.Trim(), StringComparison.OrdinalIgnoreCase));
+
+    private int GetBranchMemberCount(Guid branchId) =>
+        activeMemberships.Where(m => m.BranchId == branchId).Select(m => m.UserId).Distinct().Count();
+
+    private int GetBusinessMemberCount(Guid businessId) =>
+        activeMemberships.Where(m => m.BusinessId == businessId).Select(m => m.UserId).Distinct().Count();
 
     protected override async Task OnInitializedAsync()
     {
@@ -694,9 +847,40 @@
         try
         {
             await using var db = await DbFactory.CreateDbContextAsync();
+            var managementRoles = AppRoles.AppointmentManagers;
+            var roleUserIds = await db.UserRoles
+                .Where(ur => db.Roles.Any(r => r.Id == ur.RoleId && managementRoles.Contains(r.Name)))
+                .Select(ur => ur.UserId)
+                .Distinct()
+                .ToListAsync();
+
+            var membershipsRaw = await db.BranchMemberships
+                .AsNoTracking()
+                .Where(m => m.DeletedAt == null && m.Branch.DeletedAt == null && m.Branch.Business.DeletedAt == null)
+                .Select(m => new { m.UserId, m.BranchId, m.Branch.BusinessId })
+                .ToListAsync();
+
+            activeMemberships = membershipsRaw.Select(m => (m.UserId, m.BranchId, m.BusinessId)).ToList();
+            var allowedIds = roleUserIds.Concat(activeMemberships.Select(m => m.UserId)).ToHashSet();
+
             adminUsers = await db.Users
                 .AsNoTracking()
+                .Where(u => allowedIds.Contains(u.Id))
                 .OrderBy(u => u.DisplayName)
+                .ToListAsync();
+
+            businesses = await db.Businesses
+                .AsNoTracking()
+                .Where(b => b.DeletedAt == null)
+                .OrderBy(b => b.Name)
+                .ToListAsync();
+
+            branches = await db.Branches
+                .Include(b => b.Business)
+                .AsNoTracking()
+                .Where(b => b.DeletedAt == null && b.Business.DeletedAt == null)
+                .OrderBy(b => b.Business.Name)
+                .ThenBy(b => b.Name)
                 .ToListAsync();
         }
         catch (Exception ex)
@@ -732,8 +916,31 @@
         inputModel.TargetType = type;
         if (type == "all")
         {
-            inputModel.TargetUserId = null;
+            selectedUserIds.Clear();
+            inputModel.TargetBranchId = null;
+            inputModel.TargetBusinessId = null;
         }
+    }
+
+    private void ToggleUserSelection(Guid userId)
+    {
+        if (!selectedUserIds.Add(userId))
+        {
+            selectedUserIds.Remove(userId);
+        }
+    }
+
+    private void SelectAllFilteredUsers()
+    {
+        foreach (var u in FilteredAdminUsers)
+        {
+            selectedUserIds.Add(u.Id);
+        }
+    }
+
+    private void ClearSelectedUsers()
+    {
+        selectedUserIds.Clear();
     }
 
     private void SetSuggestedTitle(string title)
@@ -761,9 +968,19 @@
             return;
         }
 
-        if (inputModel.TargetType == "single" && (!inputModel.TargetUserId.HasValue || inputModel.TargetUserId == Guid.Empty))
+        if (inputModel.TargetType == "users" && selectedUserIds.Count == 0)
         {
-            errorMessage = "لطفاً کاربر گیرنده را از فهرست انتخاب فرمایید.";
+            errorMessage = "لطفاً حداقل یک کاربر دارای دسترسی مدیریت را انتخاب فرمایید.";
+            return;
+        }
+        if (inputModel.TargetType == "branch" && (!inputModel.TargetBranchId.HasValue || inputModel.TargetBranchId == Guid.Empty))
+        {
+            errorMessage = "لطفاً شعبه مورد نظر را انتخاب فرمایید.";
+            return;
+        }
+        if (inputModel.TargetType == "business" && (!inputModel.TargetBusinessId.HasValue || inputModel.TargetBusinessId == Guid.Empty))
+        {
+            errorMessage = "لطفاً کسب‌وکار مورد نظر را انتخاب فرمایید.";
             return;
         }
 
@@ -774,22 +991,60 @@
         try
         {
             await using var db = await DbFactory.CreateDbContextAsync();
-            var broadcast = new AdminBroadcastMessage
+            var now = DateTimeOffset.UtcNow;
+            var title = inputModel.Title.Trim();
+            var content = inputModel.Content.Trim();
+
+            if (inputModel.TargetType == "all")
             {
-                SenderId = currentAdminId,
-                TargetUserId = inputModel.TargetType == "single" ? inputModel.TargetUserId : null,
-                Title = inputModel.Title.Trim(),
-                Content = inputModel.Content.Trim(),
-                Priority = inputModel.Priority,
-                CreatedAt = DateTimeOffset.UtcNow,
-                UpdatedAt = DateTimeOffset.UtcNow
-            };
+                db.AdminBroadcastMessages.Add(new AdminBroadcastMessage
+                {
+                    SenderId = currentAdminId,
+                    TargetUserId = null,
+                    Title = title,
+                    Content = content,
+                    Priority = inputModel.Priority,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                });
+                await db.SaveChangesAsync();
+                statusMessage = "پیام همگانی با موفقیت برای مدیران و پرسنل ارسال شد.";
+            }
+            else
+            {
+                var targetIds = inputModel.TargetType switch
+                {
+                    "users" => selectedUserIds.Where(id => adminUsers.Any(u => u.Id == id)).Distinct().ToList(),
+                    "branch" => activeMemberships.Where(m => m.BranchId == inputModel.TargetBranchId).Select(m => m.UserId).Distinct().ToList(),
+                    "business" => activeMemberships.Where(m => m.BusinessId == inputModel.TargetBusinessId).Select(m => m.UserId).Distinct().ToList(),
+                    _ => []
+                };
 
-            db.AdminBroadcastMessages.Add(broadcast);
-            await db.SaveChangesAsync();
+                if (targetIds.Count == 0)
+                {
+                    errorMessage = "هیچ کاربر دارای دسترسی به پنل مدیریت برای این انتخاب یافت نشد.";
+                    return;
+                }
 
-            statusMessage = "پیام با موفقیت برای کاربران ارسال شد.";
+                var items = targetIds.Select(uid => new AdminBroadcastMessage
+                {
+                    SenderId = currentAdminId,
+                    TargetUserId = uid,
+                    Title = title,
+                    Content = content,
+                    Priority = inputModel.Priority,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                });
+
+                db.AdminBroadcastMessages.AddRange(items);
+                await db.SaveChangesAsync();
+                statusMessage = $"پیام با موفقیت برای {targetIds.Count} کاربر ارسال شد.";
+            }
+
             inputModel = new BroadcastFormModel();
+            selectedUserIds.Clear();
+            userSearchQuery = branchSearchQuery = businessSearchQuery = "";
             await LoadHistoryAsync();
         }
         catch (Exception ex)
@@ -839,7 +1094,9 @@
 
         public string TargetType { get; set; } = "all";
 
-        public Guid? TargetUserId { get; set; }
+        public Guid? TargetBranchId { get; set; }
+
+        public Guid? TargetBusinessId { get; set; }
 
         public string Priority { get; set; } = "Normal";
 

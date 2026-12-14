@@ -2,7 +2,7 @@ param(
     [switch]$Online,
     [switch]$Test,
     [string]$Variant = 'demoRelease',
-    [string]$GradleUserHome = $(if (Test-Path 'E:\android\.gradle') { 'E:\android\.gradle' } elseif (Test-Path 'D:\Android\.gradle') { 'D:\Android\.gradle' } else { Join-Path $env:USERPROFILE '.gradle' })
+    [string]$GradleUserHome = $(if (Test-Path 'E:\android\.gradle' -ErrorAction SilentlyContinue) { 'E:\android\.gradle' } elseif (Test-Path 'D:\Android\.gradle' -ErrorAction SilentlyContinue) { 'D:\Android\.gradle' } else { Join-Path $env:USERPROFILE '.gradle' })
 )
 
 $ErrorActionPreference = 'Stop'

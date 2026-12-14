@@ -110,6 +110,7 @@ public static class ManagementEndpoints
         platform.MapGet("/businesses/{id:guid}", GetPlatformBusiness);
         platform.MapPost("/businesses", CreateBusiness);
         platform.MapPut("/businesses/{id:guid}", UpdatePlatformBusiness);
+        platform.MapPut("/businesses/{id:guid}/plan", AdjustBusinessPlan);
         platform.MapPut("/businesses/{id:guid}/active", SetBusinessActive);
         platform.MapDelete("/businesses/{id:guid}", DeleteBusiness);
         platform.MapGet("/catalog", ListCatalog);
@@ -149,6 +150,7 @@ public static class ManagementEndpoints
         platform.MapPut("/contact-messages/{id:guid}/reply", ReplyContactMessage);
         platform.MapDelete("/contact-messages/{id:guid}", DeleteContactMessage);
         platform.MapGet("/announcements", ListAnnouncements);
+        platform.MapGet("/announcement-targets", ListAnnouncementTargets);
         platform.MapPost("/announcements", CreateAnnouncement);
         platform.MapDelete("/announcements/{id:guid}", DeleteAnnouncement);
         platform.MapGet("/releases", ListReleases);
@@ -579,6 +581,97 @@ public static class ManagementEndpoints
     }
 
     private static Task<IResult> UpdatePlatformBusiness(Guid id, ManagementBusinessInput input, AppDbContext db, CancellationToken ct) => SaveBusiness(id, input, db, true, ct);
+
+    private static string? NormalizePlanType(string? planType) => planType?.Trim() switch
+    {
+        "Trial7Days" => "Trial7Days",
+        "Monthly" => "Monthly",
+        "Quarterly" or "3Months" => "Quarterly",
+        "SemiAnnual" or "6Months" => "SemiAnnual",
+        "Annual" or "12Months" => "Annual",
+        _ => null
+    };
+
+    private static DateTimeOffset AddPlanDuration(DateTimeOffset start, string? planType) => planType switch
+    {
+        "Trial7Days" => start.AddDays(7),
+        "Quarterly" => start.AddMonths(3),
+        "SemiAnnual" => start.AddMonths(6),
+        "Annual" => start.AddMonths(12),
+        _ => start.AddMonths(1)
+    };
+
+    private static async Task<IResult> AdjustBusinessPlan(Guid id, PlatformPlanAdjustInput input, AppDbContext db, CancellationToken ct)
+    {
+        var business = await db.Businesses.IgnoreQueryFilters()
+            .Include(b => b.Branches)
+            .FirstOrDefaultAsync(b => b.Id == id, ct);
+        if (business is null) return Missing();
+
+        string? normalizedPlan = null;
+        if (!string.IsNullOrWhiteSpace(input.PlanType))
+        {
+            normalizedPlan = NormalizePlanType(input.PlanType);
+            if (normalizedPlan is null) return Invalid("نوع پلن انتخاب‌شده نامعتبر است.");
+            business.PlanType = normalizedPlan;
+        }
+
+        var now = DateTimeOffset.UtcNow;
+        var mode = (input.Mode ?? "set").Trim().ToLowerInvariant();
+        if (input.PlanStartedAt.HasValue)
+        {
+            business.PlanStartedAt = input.PlanStartedAt.Value;
+        }
+
+        switch (mode)
+        {
+            case "set":
+                if (input.PlanExpiresAt.HasValue)
+                {
+                    business.PlanExpiresAt = input.PlanExpiresAt.Value;
+                }
+                else if (normalizedPlan is null && !input.PlanStartedAt.HasValue)
+                {
+                    return Invalid("تاریخ پایان اشتراک یا نوع پلن باید مشخص شود.");
+                }
+                business.PlanStartedAt ??= now;
+                break;
+
+            case "from_now":
+                business.PlanStartedAt = input.PlanStartedAt ?? now;
+                business.PlanExpiresAt = AddPlanDuration(business.PlanStartedAt.Value, business.PlanType);
+                break;
+
+            case "from_start":
+                var start = input.PlanStartedAt ?? business.PlanStartedAt ?? now;
+                business.PlanStartedAt = start;
+                business.PlanExpiresAt = AddPlanDuration(start, business.PlanType);
+                break;
+
+            case "adjust":
+                if (input.DeltaMonths is < -120 or > 120 || input.DeltaDays is < -3650 or > 3650)
+                    return Invalid("مقدار تغییر دوره خارج از بازه مجاز است.");
+                business.PlanStartedAt ??= now;
+                var baseDate = business.PlanExpiresAt ?? now;
+                business.PlanExpiresAt = baseDate.AddMonths(input.DeltaMonths).AddDays(input.DeltaDays);
+                break;
+
+            default:
+                return Invalid("حالت اصلاح پلن نامعتبر است.");
+        }
+
+        business.UpdatedAt = now;
+        foreach (var br in business.Branches.Where(b => b.DeletedAt == null))
+        {
+            br.PlanType = business.PlanType;
+            br.PlanStartedAt = business.PlanStartedAt;
+            br.PlanExpiresAt = business.PlanExpiresAt;
+            br.UpdatedAt = now;
+        }
+
+        await db.SaveChangesAsync(ct);
+        return Results.Ok(BusinessDto(business));
+    }
 
     private static async Task<IResult> SaveBusiness(Guid id, ManagementBusinessInput input, AppDbContext db, bool archived, CancellationToken ct)
     {
@@ -3036,6 +3129,73 @@ public static class ManagementEndpoints
         return Results.Ok(new { success = true });
     }
 
+    private static async Task<IResult> ListAnnouncementTargets(AppDbContext db, CancellationToken ct)
+    {
+        var managementRoles = AppRoles.AppointmentManagers;
+        var roleUserIds = await db.UserRoles
+            .Where(ur => db.Roles.Any(r => r.Id == ur.RoleId && managementRoles.Contains(r.Name)))
+            .Select(ur => ur.UserId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        var memberships = await db.BranchMemberships
+            .AsNoTracking()
+            .Where(m => m.DeletedAt == null && m.Branch.DeletedAt == null && m.Branch.Business.DeletedAt == null)
+            .Select(m => new { m.UserId, m.BranchId, m.Branch.BusinessId })
+            .ToListAsync(ct);
+
+        var allowedUserIds = roleUserIds
+            .Concat(memberships.Select(m => m.UserId))
+            .ToHashSet();
+
+        var users = await db.Users
+            .AsNoTracking()
+            .Where(u => allowedUserIds.Contains(u.Id))
+            .OrderBy(u => u.DisplayName)
+            .Select(u => new
+            {
+                id = u.Id,
+                displayName = u.DisplayName,
+                phoneNumber = u.PhoneNumber,
+                email = u.Email,
+                roles = db.UserRoles
+                    .Where(ur => ur.UserId == u.Id)
+                    .Join(db.Roles, ur => ur.RoleId, r => r.Id, (_, r) => r.Name!)
+                    .ToList()
+            })
+            .ToListAsync(ct);
+
+        var businesses = await db.Businesses
+            .AsNoTracking()
+            .Where(b => b.DeletedAt == null)
+            .OrderBy(b => b.Name)
+            .Select(b => new
+            {
+                id = b.Id,
+                name = b.Name,
+                city = b.City,
+                memberCount = memberships.Where(m => m.BusinessId == b.Id).Select(m => m.UserId).Distinct().Count()
+            })
+            .ToListAsync(ct);
+
+        var branches = await db.Branches
+            .AsNoTracking()
+            .Where(b => b.DeletedAt == null && b.Business.DeletedAt == null)
+            .OrderBy(b => b.Business.Name)
+            .ThenBy(b => b.Name)
+            .Select(b => new
+            {
+                id = b.Id,
+                businessId = b.BusinessId,
+                name = b.Name,
+                businessName = b.Business.Name,
+                memberCount = memberships.Where(m => m.BranchId == b.Id).Select(m => m.UserId).Distinct().Count()
+            })
+            .ToListAsync(ct);
+
+        return Results.Ok(new { users, businesses, branches });
+    }
+
     private static async Task<IResult> ListAnnouncements(AppDbContext db, CancellationToken ct)
     {
         var list = await db.AdminBroadcastMessages
@@ -3067,27 +3227,126 @@ public static class ManagementEndpoints
         if (string.IsNullOrWhiteSpace(input.Title)) return Invalid("عنوان پیام الزامی است.");
         if (string.IsNullOrWhiteSpace(input.Content)) return Invalid("متن پیام الزامی است.");
 
-        var item = new AdminBroadcastMessage
+        var title = input.Title.Trim();
+        var content = input.Content.Trim();
+        var priority = string.IsNullOrWhiteSpace(input.Priority) ? "Normal" : input.Priority.Trim();
+        var now = DateTimeOffset.UtcNow;
+
+        var hasTargetedSelection = input.TargetBusinessId.HasValue
+            || input.TargetBranchId.HasValue
+            || input.TargetUserId.HasValue
+            || (input.TargetUserIds is { Count: > 0 });
+
+        if (!hasTargetedSelection)
+        {
+            var item = new AdminBroadcastMessage
+            {
+                SenderId = scope.UserId,
+                TargetUserId = null,
+                Title = title,
+                Content = content,
+                Priority = priority,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            db.AdminBroadcastMessages.Add(item);
+            await db.SaveChangesAsync(ct);
+
+            return Results.Ok(new
+            {
+                id = item.Id,
+                title = item.Title,
+                content = item.Content,
+                priority = item.Priority,
+                createdAt = item.CreatedAt,
+                sentCount = 1
+            });
+        }
+
+        var managementRoles = AppRoles.AppointmentManagers;
+        var roleUserIds = await db.UserRoles
+            .Where(ur => db.Roles.Any(r => r.Id == ur.RoleId && managementRoles.Contains(r.Name)))
+            .Select(ur => ur.UserId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        var memberUserIds = await db.BranchMemberships
+            .AsNoTracking()
+            .Where(m => m.DeletedAt == null && m.Branch.DeletedAt == null && m.Branch.Business.DeletedAt == null)
+            .Select(m => m.UserId)
+            .Distinct()
+            .ToListAsync(ct);
+
+        var allowedUserIds = roleUserIds.Concat(memberUserIds).ToHashSet();
+
+        var resolvedTargetIds = new HashSet<Guid>();
+        if (input.TargetBusinessId is Guid bizId && bizId != Guid.Empty)
+        {
+            var bizUsers = await db.BranchMemberships
+                .AsNoTracking()
+                .Where(m => m.DeletedAt == null && m.Branch.DeletedAt == null && m.Branch.BusinessId == bizId)
+                .Select(m => m.UserId)
+                .Distinct()
+                .ToListAsync(ct);
+            foreach (var uid in bizUsers) resolvedTargetIds.Add(uid);
+        }
+
+        if (input.TargetBranchId is Guid branchId && branchId != Guid.Empty)
+        {
+            var branchUsers = await db.BranchMemberships
+                .AsNoTracking()
+                .Where(m => m.DeletedAt == null && m.BranchId == branchId)
+                .Select(m => m.UserId)
+                .Distinct()
+                .ToListAsync(ct);
+            foreach (var uid in branchUsers) resolvedTargetIds.Add(uid);
+        }
+
+        if (input.TargetUserId is Guid singleId && singleId != Guid.Empty && allowedUserIds.Contains(singleId))
+        {
+            resolvedTargetIds.Add(singleId);
+        }
+
+        if (input.TargetUserIds is { Count: > 0 })
+        {
+            foreach (var uid in input.TargetUserIds)
+            {
+                if (uid != Guid.Empty && allowedUserIds.Contains(uid))
+                {
+                    resolvedTargetIds.Add(uid);
+                }
+            }
+        }
+
+        if (resolvedTargetIds.Count == 0)
+        {
+            return Invalid("هیچ کاربر دارای دسترسی به پنل مدیریت برای ارسال پیام یافت نشد.");
+        }
+
+        var items = resolvedTargetIds.Select(uid => new AdminBroadcastMessage
         {
             SenderId = scope.UserId,
-            TargetUserId = input.TargetUserId,
-            Title = input.Title.Trim(),
-            Content = input.Content.Trim(),
-            Priority = string.IsNullOrWhiteSpace(input.Priority) ? "Normal" : input.Priority.Trim(),
-            CreatedAt = DateTimeOffset.UtcNow,
-            UpdatedAt = DateTimeOffset.UtcNow
-        };
+            TargetUserId = uid,
+            Title = title,
+            Content = content,
+            Priority = priority,
+            CreatedAt = now,
+            UpdatedAt = now
+        }).ToList();
 
-        db.AdminBroadcastMessages.Add(item);
+        db.AdminBroadcastMessages.AddRange(items);
         await db.SaveChangesAsync(ct);
 
+        var first = items[0];
         return Results.Ok(new
         {
-            id = item.Id,
-            title = item.Title,
-            content = item.Content,
-            priority = item.Priority,
-            createdAt = item.CreatedAt
+            id = first.Id,
+            title = first.Title,
+            content = first.Content,
+            priority = first.Priority,
+            createdAt = first.CreatedAt,
+            sentCount = items.Count
         });
     }
 
@@ -3450,9 +3709,23 @@ public sealed record BusinessRequestInput(string BusinessName, string Category =
 public sealed record BusinessRequestDto(Guid Id, Guid UserId, string UserName, string? UserEmail, string? UserPhone, string BusinessName, string Category, string City, string Description, string ContactPhone, string FirstBranchName, string FirstBranchAddress, RequestedBranchDto[] AdditionalBranches, decimal BasePrice, decimal ExtraBranchPrice, int TotalBranchesCount, decimal TotalFee, bool HasReceipt, string? ReceiptTrackingCode, DateTimeOffset? ReceiptUploadedAt, string Status, string? ReviewNote, Guid? ApprovedBusinessId, DateTimeOffset CreatedAt, string? ReceiptImageUrl = null, string PlanType = "Trial7Days", int PlanDurationMonths = 0, int DiscountPercent = 0);
 public sealed record ReviewBusinessRequestInput(string? Note = null);
 public sealed record ApproveBusinessRequestInput(string? PlanType = null);
+public sealed record PlatformPlanAdjustInput(
+    string? PlanType = null,
+    string Mode = "set",
+    DateTimeOffset? PlanStartedAt = null,
+    DateTimeOffset? PlanExpiresAt = null,
+    int DeltaMonths = 0,
+    int DeltaDays = 0);
 public sealed record ContactMessageReadInput(bool IsRead = true);
 public sealed record ContactMessageReplyInput(string Reply);
-public sealed record AnnouncementCreateInput(string Title, string Content, string Priority = "Normal", Guid? TargetUserId = null);
+public sealed record AnnouncementCreateInput(
+    string Title,
+    string Content,
+    string Priority = "Normal",
+    Guid? TargetUserId = null,
+    IReadOnlyList<Guid>? TargetUserIds = null,
+    Guid? TargetBranchId = null,
+    Guid? TargetBusinessId = null);
 public sealed record WalkInAppointmentInput(Guid BranchId, Guid? ServiceId, Guid? ResourceId, DateTimeOffset StartsAt, string? CustomerName, string? PhoneNumber, string? Note, IReadOnlyList<Guid>? ServiceIds = null);
 public sealed record MoveAppointmentInput(DateTimeOffset TargetStartsAt, Guid? SwapWithAppointmentId = null, bool AllowOverlap = false);
 public sealed record AppReleaseDto(Guid Id, string VersionName, int VersionCode, string ReleaseNotes, bool IsForceUpdate, bool IsActive, string? ApkFileName, long? ApkFileSize, string? ExternalDownloadUrl, string? BazaarPackageName, DateTimeOffset CreatedAt, bool HasApkFile);
