@@ -844,35 +844,35 @@ class BookingActivity : BaseActivity() {
     }
     private fun fillInactiveSlotGaps(slots: List<Slot>): List<Slot> {
         if (slots.size <= 1) return slots
-        val firstCal = JalaliDateHelper.parseIsoToCalendar(slots.first().startsAt) ?: return slots
-        val lastCal = JalaliDateHelper.parseIsoToCalendar(slots.last().startsAt) ?: return slots
-        val firstMs = firstCal.timeInMillis
-        val lastMs = lastCal.timeInMillis
-        if (lastMs <= firstMs) return slots
         val stepMs = 30 * 60_000L
-        val byMillis = slots.associateBy {
-            JalaliDateHelper.parseIsoToCalendar(it.startsAt)?.timeInMillis ?: -1L
+        val ordered = slots.sortedBy {
+            JalaliDateHelper.parseIsoToCalendar(it.startsAt)?.timeInMillis ?: Long.MAX_VALUE
         }
+        val firstCal = JalaliDateHelper.parseIsoToCalendar(ordered.first().startsAt) ?: return slots
         val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US).apply {
             timeZone = firstCal.timeZone
         }
-        val result = mutableListOf<Slot>()
-        var cursor = firstMs
-        while (cursor <= lastMs) {
-            val existing = byMillis[cursor]
-            if (existing != null) {
-                result.add(existing)
-            } else {
-                result.add(
-                    Slot(
-                        startsAt = isoFmt.format(java.util.Date(cursor)),
-                        endsAt = isoFmt.format(java.util.Date(cursor + stepMs)),
-                        isAvailable = false,
-                        status = "Inactive",
+        val result = mutableListOf(ordered.first())
+        for (i in 1 until ordered.size) {
+            val prev = ordered[i - 1]
+            val next = ordered[i]
+            val prevMs = JalaliDateHelper.parseIsoToCalendar(prev.startsAt)?.timeInMillis
+            val nextMs = JalaliDateHelper.parseIsoToCalendar(next.startsAt)?.timeInMillis
+            if (prevMs != null && nextMs != null && !prev.status.equals("Booked", ignoreCase = true)) {
+                var cursor = prevMs + stepMs
+                while (cursor < nextMs) {
+                    result.add(
+                        Slot(
+                            startsAt = isoFmt.format(java.util.Date(cursor)),
+                            endsAt = isoFmt.format(java.util.Date(cursor + stepMs)),
+                            isAvailable = false,
+                            status = "Inactive",
+                        )
                     )
-                )
+                    cursor += stepMs
+                }
             }
-            cursor += stepMs
+            result.add(next)
         }
         return result
     }

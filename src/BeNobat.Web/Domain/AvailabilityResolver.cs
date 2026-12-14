@@ -220,15 +220,22 @@ public static class AvailabilityResolver
     {
         if (slots.Count <= 1) return slots.ToList();
         var step = Math.Max(5, stepMinutes);
-        var byStart = slots.ToDictionary(s => s.StartsAt);
-        var first = slots[0].StartsAt;
-        var last = slots[^1].StartsAt;
-        var result = new List<SlotInfo>();
-        for (var cursor = first; cursor <= last; cursor = cursor.AddMinutes(step))
+        var ordered = slots.OrderBy(s => s.StartsAt).ToList();
+        var result = new List<SlotInfo> { ordered[0] };
+        for (var i = 1; i < ordered.Count; i++)
         {
-            result.Add(byStart.TryGetValue(cursor, out var existing)
-                ? existing
-                : new SlotInfo(cursor, cursor + duration, false, "Inactive"));
+            var prev = ordered[i - 1];
+            var next = ordered[i];
+            if (!string.Equals(prev.Status, "Booked", StringComparison.Ordinal))
+            {
+                var cursor = prev.StartsAt.AddMinutes(step);
+                while (cursor < next.StartsAt)
+                {
+                    result.Add(new SlotInfo(cursor, cursor + duration, false, "Inactive"));
+                    cursor = cursor.AddMinutes(step);
+                }
+            }
+            result.Add(next);
         }
         return result;
     }
@@ -306,16 +313,27 @@ public static class AvailabilityResolver
                     var end = start + duration;
                     if (!openUtc.Any(x => x.Start <= start && end <= x.End)) continue;
                     var overlapping = busyList.Where(b => BookingPolicy.Overlaps(start, end, b.Start, b.End)).ToList();
-                    var isBooked = overlapping.Count > 0;
+                    var startsInsideBooking = overlapping.Any(b => b.Start <= start && b.End > start);
                     var isTooSoon = !BookingPolicy.IsBookable(start, nowUtc);
-                    var isAvailable = !isBooked && !isTooSoon;
-                    var status = isBooked ? "Booked" : isTooSoon ? "Unavailable" : "Available";
+                    var isAvailable = overlapping.Count == 0 && !isTooSoon;
+                    var status = startsInsideBooking ? "Booked" : overlapping.Count > 0 || isTooSoon ? "Unavailable" : "Available";
                     result.Add(new SlotInfo(start, end, isAvailable, status));
-                    if (isBooked)
+                    if (startsInsideBooking)
                     {
-                        var maxEnd = overlapping.Max(b => b.End);
+                        var maxEnd = overlapping.Where(b => b.Start <= start && b.End > start).Max(b => b.End);
                         if (nextLocalAdvanceUtc is null || maxEnd > nextLocalAdvanceUtc.Value)
                             nextLocalAdvanceUtc = maxEnd;
+                    }
+                    else
+                    {
+                        var stepLimit = start.AddMinutes(step);
+                        var upcoming = overlapping
+                            .Where(b => b.Start > start && b.Start < stepLimit)
+                            .Select(b => b.Start)
+                            .DefaultIfEmpty()
+                            .Min();
+                        if (upcoming != default && (nextLocalAdvanceUtc is null || upcoming < nextLocalAdvanceUtc.Value))
+                            nextLocalAdvanceUtc = upcoming;
                     }
                 }
 

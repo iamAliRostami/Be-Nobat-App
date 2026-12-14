@@ -394,6 +394,68 @@ public sealed class AdminCalendarFilterTests
             slots.Select(s => s.Time).ToArray());
     }
 
+    [Fact]
+    public void AllSlots_with_FillInactiveGaps_preserves_shifted_afternoon_slots_and_marks_only_closed_gaps_inactive()
+    {
+        var date = new DateOnly(2026, 12, 20);
+        var zoneId = "Asia/Tehran";
+        var zone = BranchClock.Zone(zoneId);
+        DateTimeOffset At(int h, int m) =>
+            new(date.ToDateTime(new TimeOnly(h, m)), zone.GetUtcOffset(date.ToDateTime(new TimeOnly(h, m))));
+
+        var intervals = new[]
+        {
+            new TimeInterval(new TimeOnly(10, 0), new TimeOnly(14, 15)),
+            new TimeInterval(new TimeOnly(16, 0), new TimeOnly(23, 30)),
+        };
+        var busy = new[]
+        {
+            (At(16, 0), At(16, 40)),
+            (At(16, 40), At(17, 20)),
+            (At(21, 0), At(22, 20)),
+        };
+        var nowUtc = At(8, 0);
+
+        var all = AvailabilityResolver.AllSlots(intervals, date, zoneId, TimeSpan.FromMinutes(15), 30, busy, nowUtc);
+        var filled = AvailabilityResolver.FillInactiveGaps(all, TimeSpan.FromMinutes(15), 30);
+
+        var inactiveTimes = filled
+            .Where(s => s.Status == "Inactive")
+            .Select(s => BranchClock.LocalTime(s.StartsAt, zoneId))
+            .ToArray();
+        Assert.Equal([new TimeOnly(14, 30), new TimeOnly(15, 0), new TimeOnly(15, 30)], inactiveTimes);
+
+        var bookedTimes = filled
+            .Where(s => s.Status == "Booked")
+            .Select(s => BranchClock.LocalTime(s.StartsAt, zoneId))
+            .ToArray();
+        Assert.Equal([new TimeOnly(16, 0), new TimeOnly(16, 40), new TimeOnly(21, 0)], bookedTimes);
+
+        var unavailableTimes = filled
+            .Where(s => s.Status == "Unavailable")
+            .Select(s => BranchClock.LocalTime(s.StartsAt, zoneId))
+            .ToArray();
+        Assert.Equal([new TimeOnly(20, 50)], unavailableTimes);
+
+        var availableAfter16 = filled
+            .Where(s => s.IsAvailable && BranchClock.LocalTime(s.StartsAt, zoneId) >= new TimeOnly(16, 0))
+            .Select(s => BranchClock.LocalTime(s.StartsAt, zoneId))
+            .ToArray();
+        Assert.Equal(
+            [
+                new TimeOnly(17, 20),
+                new TimeOnly(17, 50),
+                new TimeOnly(18, 20),
+                new TimeOnly(18, 50),
+                new TimeOnly(19, 20),
+                new TimeOnly(19, 50),
+                new TimeOnly(20, 20),
+                new TimeOnly(22, 20),
+                new TimeOnly(22, 50),
+            ],
+            availableAfter16);
+    }
+
     private static IQueryable<Appointment> Filter(AdminCalendar component, IQueryable<Appointment> query) =>
         (IQueryable<Appointment>)typeof(AdminCalendar).GetMethod("FilterAppointments", PrivateInstance)!
             .Invoke(component, new object[] { query })!;

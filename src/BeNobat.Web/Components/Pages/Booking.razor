@@ -662,15 +662,22 @@ else
             }
             if (allCandidateSlots.Count > 1)
             {
-                var byStart = allCandidateSlots.ToDictionary(s => s.StartsAt);
-                var first = allCandidateSlots[0].StartsAt;
-                var last = allCandidateSlots[^1].StartsAt;
-                var withGaps = new List<DisplaySlot>();
-                for (var cursor = first; cursor <= last; cursor = cursor.AddMinutes(BookingPolicy.SlotStepMinutes))
+                var ordered = allCandidateSlots.OrderBy(s => s.StartsAt).ToList();
+                var withGaps = new List<DisplaySlot> { ordered[0] };
+                for (var i = 1; i < ordered.Count; i++)
                 {
-                    withGaps.Add(byStart.TryGetValue(cursor, out var existing)
-                        ? existing
-                        : new DisplaySlot(cursor, false, "Inactive", false));
+                    var prev = ordered[i - 1];
+                    var next = ordered[i];
+                    if (!string.Equals(prev.Status, "Booked", StringComparison.Ordinal))
+                    {
+                        var cursor = prev.StartsAt.AddMinutes(BookingPolicy.SlotStepMinutes);
+                        while (cursor < next.StartsAt)
+                        {
+                            withGaps.Add(new DisplaySlot(cursor, false, "Inactive", false));
+                            cursor = cursor.AddMinutes(BookingPolicy.SlotStepMinutes);
+                        }
+                    }
+                    withGaps.Add(next);
                 }
                 allCandidateSlots = withGaps;
             }
