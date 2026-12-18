@@ -233,6 +233,14 @@ else
                         <span style="color:var(--text-muted); font-size:12px;">دقیقه قبل از زمان نوبت (پیش‌فرض: ۱۲۰ دقیقه = ۲ ساعت)</span>
                     </div>
                 </label>
+
+                <label style="display:flex; flex-direction:column; gap:6px; font-size:13px;">
+                    <span>محدودیت بازه رزرو آینده (حداکثر روز مجاز از امروز):</span>
+                    <div style="display:flex; align-items:center; gap:8px;">
+                        <input type="number" min="1" max="365" style="max-width:140px;" @bind="Form.MaxAdvanceDays" />
+                        <span style="color:var(--text-muted); font-size:12px;">روز آینده (بین ۱ تا ۳۶۵ روز، پیش‌فرض: ۹۰ روز)</span>
+                    </div>
+                </label>
             </div>
         </fieldset>
 
@@ -927,6 +935,7 @@ html[data-theme="dark"] .admin-business-form .check-card small {
         public string Description { get; set; } = "";
         public bool RequiresApproval { get; set; } = true;
         public int? CancellationNoticeMinutes { get; set; } = 120;
+        public int? MaxAdvanceDays { get; set; } = BookingPolicy.MaxAdvanceDays;
         public string FirstBranchName { get; set; } = "شعبه مرکزی";
         public string FirstBranchAddress { get; set; } = "";
         public int? DepositPercentage { get; set; }
@@ -1041,6 +1050,7 @@ html[data-theme="dark"] .admin-business-form .check-card small {
             Description = CurrentBusiness.Description,
             RequiresApproval = CurrentBusiness.RequiresApproval,
             CancellationNoticeMinutes = CurrentBusiness.CancellationNoticeMinutes,
+            MaxAdvanceDays = CurrentBusiness.MaxAdvanceDays,
             FirstBranchName = firstBranch?.Name ?? "شعبه مرکزی",
             FirstBranchAddress = firstBranch?.Address ?? "",
             DepositPercentage = CurrentBusiness.DepositPercentage,
@@ -1223,6 +1233,7 @@ html[data-theme="dark"] .admin-business-form .check-card small {
             b.Description = (Form.Description ?? "").Trim();
             b.RequiresApproval = Form.RequiresApproval;
             b.CancellationNoticeMinutes = Form.CancellationNoticeMinutes ?? 120;
+            b.MaxAdvanceDays = Math.Clamp(Form.MaxAdvanceDays ?? BookingPolicy.MaxAdvanceDays, BookingPolicy.MinAdvanceDays, BookingPolicy.MaxAllowedAdvanceDays);
             b.DepositPercentage = Form.DepositPercentage;
             b.DepositCardNumber = string.IsNullOrWhiteSpace(Form.DepositCardNumber) ? null : Form.DepositCardNumber.Trim();
             b.DepositIban = string.IsNullOrWhiteSpace(Form.DepositIban) ? null : Form.DepositIban.Trim();

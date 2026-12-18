@@ -144,7 +144,8 @@
             return;
         }
 
-        if (await UserManager.Users.AnyAsync(u => u.PhoneNumber == phone || u.UserName == phone))
+        var existingByPhone = await UserManager.Users.FirstOrDefaultAsync(u => u.PhoneNumber == phone || u.UserName == phone);
+        if (existingByPhone is not null && !string.IsNullOrEmpty(existingByPhone.PasswordHash))
         {
             ErrorMessage = "این شماره موبایل قبلاً ثبت شده است.";
             return;
@@ -160,7 +161,8 @@
                 return;
             }
 
-            if (await UserManager.FindByEmailAsync(rawEmail) is not null)
+            var emailOwner = await UserManager.FindByEmailAsync(rawEmail);
+            if (emailOwner is not null && emailOwner.Id != existingByPhone?.Id)
             {
                 EmailTaken = true;
                 ErrorMessage = "این ایمیل قبلاً ثبت شده است.";
@@ -169,27 +171,50 @@
             email = rawEmail;
         }
 
-        var user = new AppUser
+        AppUser user;
+        if (existingByPhone is not null)
         {
-            UserName = phone,
-            Email = email,
-            DisplayName = Input!.DisplayName.Trim(),
-            PhoneNumber = phone,
-        };
-
-        var result = await UserManager.CreateAsync(user, Input!.Password);
-
-        if (!result.Succeeded)
-        {
-            EmailTaken = result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.DuplicateEmail));
-
-            ErrorMessage = string.Join(" ", result.Errors
-                .Select(e => e.Description)
-                .Distinct(StringComparer.Ordinal));
-            return;
+            user = existingByPhone;
+            var addPassRes = await UserManager.AddPasswordAsync(user, Input!.Password);
+            if (!addPassRes.Succeeded)
+            {
+                ErrorMessage = string.Join(" ", addPassRes.Errors.Select(e => e.Description).Distinct(StringComparer.Ordinal));
+                return;
+            }
+            user.DisplayName = Input!.DisplayName.Trim();
+            user.PhoneNumber = phone;
+            user.UserName = phone;
+            if (email is not null) user.Email = email;
+            await UserManager.UpdateAsync(user);
+            await UserManager.SetLockoutEndDateAsync(user, null);
+            await UserManager.ResetAccessFailedCountAsync(user);
+            if (!await UserManager.IsInRoleAsync(user, DbSeeder.CustomerRole))
+                await UserManager.AddToRoleAsync(user, DbSeeder.CustomerRole);
         }
+        else
+        {
+            user = new AppUser
+            {
+                UserName = phone,
+                Email = email,
+                DisplayName = Input!.DisplayName.Trim(),
+                PhoneNumber = phone,
+            };
 
-        await UserManager.AddToRoleAsync(user, DbSeeder.CustomerRole);
+            var result = await UserManager.CreateAsync(user, Input!.Password);
+
+            if (!result.Succeeded)
+            {
+                EmailTaken = result.Errors.Any(e => e.Code == nameof(IdentityErrorDescriber.DuplicateEmail));
+
+                ErrorMessage = string.Join(" ", result.Errors
+                    .Select(e => e.Description)
+                    .Distinct(StringComparer.Ordinal));
+                return;
+            }
+
+            await UserManager.AddToRoleAsync(user, DbSeeder.CustomerRole);
+        }
 
         if (invitedBranch is not null)
         {

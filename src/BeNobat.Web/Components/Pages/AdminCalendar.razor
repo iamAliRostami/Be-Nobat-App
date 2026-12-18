@@ -1033,27 +1033,39 @@
             }
 
             AppUser? customer = null;
+            string? normalizedPhone = null;
             if (!string.IsNullOrWhiteSpace(WalkIn.PhoneNumber) && UserInputValidation.TryNormalizeIranianMobile(WalkIn.PhoneNumber, out var phone))
             {
+                normalizedPhone = phone;
                 customer = await userManager.Users.FirstOrDefaultAsync(u => u.PhoneNumber == phone || u.UserName == phone);
             }
 
-            if (customer is null)
+            if (customer is not null)
+            {
+                var incomingName = WalkIn.CustomerName?.Trim();
+                if (!string.IsNullOrWhiteSpace(incomingName) &&
+                    (string.IsNullOrWhiteSpace(customer.DisplayName) || customer.DisplayName == "مشتری متفرقه"))
+                {
+                    customer.DisplayName = incomingName;
+                    await userManager.UpdateAsync(customer);
+                }
+            }
+            else
             {
                 var randomSuffix = Guid.NewGuid().ToString("N")[..8];
-                var userName = !string.IsNullOrWhiteSpace(WalkIn.PhoneNumber) && UserInputValidation.TryNormalizeIranianMobile(WalkIn.PhoneNumber, out var p)
-                    ? p
-                    : $"walkin_{randomSuffix}";
+                var userName = normalizedPhone ?? $"walkin_{randomSuffix}";
 
                 customer = new AppUser
                 {
+                    Id = Guid.CreateVersion7(),
                     UserName = userName,
                     DisplayName = string.IsNullOrWhiteSpace(WalkIn.CustomerName) ? "مشتری متفرقه" : WalkIn.CustomerName.Trim(),
-                    PhoneNumber = !string.IsNullOrWhiteSpace(WalkIn.PhoneNumber) && UserInputValidation.TryNormalizeIranianMobile(WalkIn.PhoneNumber, out var ph) ? ph : null,
+                    PhoneNumber = normalizedPhone,
+                    LockoutEnabled = true,
                     SecurityStamp = Guid.NewGuid().ToString()
                 };
 
-                var createRes = await userManager.CreateAsync(customer, "WalkIn_" + Guid.NewGuid().ToString("N")[..8] + "@123");
+                var createRes = await userManager.CreateAsync(customer);
                 if (!createRes.Succeeded)
                 {
                     WalkInError = string.Join("، ", createRes.Errors.Select(e => e.Description));

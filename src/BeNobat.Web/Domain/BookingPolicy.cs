@@ -10,6 +10,8 @@ public static class BookingPolicy
 
     /// <summary>دورترین روزی که می‌شود نوبت گرفت (برحسب روز از امروز).</summary>
     public const int MaxAdvanceDays = 90;
+    public const int MinAdvanceDays = 1;
+    public const int MaxAllowedAdvanceDays = 365;
 
     /// <summary>سقف نوبت‌های فعال (در انتظار/تأییدشده‌ی آینده) برای هر مشتری؛ مانع رزرو انبوه و بی‌مصرف.</summary>
     public const int MaxActiveAppointmentsPerCustomer = 10;
@@ -24,7 +26,14 @@ public static class BookingPolicy
     /// <summary>برای خدمت‌های کوتاه‌تر از این مقدار تحمل زمانی اعمال نمی‌شود.</summary>
     public const int MinDurationForOverrunMinutes = 45;
 
-    public static bool IsWithinHorizon(DateOnly date, DateOnly today) => date >= today && date <= today.AddDays(MaxAdvanceDays);
+    public static int ResolveMaxAdvanceDays(Business? business, Branch? branch) =>
+        branch?.MaxAdvanceDays ?? business?.MaxAdvanceDays ?? MaxAdvanceDays;
+
+    public static bool IsValidAdvanceDays(int? days, bool allowNull = true) =>
+        days is null ? allowNull : days.Value is >= MinAdvanceDays and <= MaxAllowedAdvanceDays;
+
+    public static bool IsWithinHorizon(DateOnly date, DateOnly today, int maxAdvanceDays = MaxAdvanceDays) =>
+        date >= today && date <= today.AddDays(maxAdvanceDays);
 
     /// <summary>
     /// ماشین وضعیت نوبت: در انتظار ← تأیید/لغو؛ تأییدشده ← لغو؛ «تکمیل» و «عدم حضور» فقط بعد از

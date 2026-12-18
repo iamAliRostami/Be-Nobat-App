@@ -113,7 +113,7 @@ public sealed record BusinessDto(
     IReadOnlyList<GalleryItemDto>? Gallery = null,
     string? Telegram = null, string? Instagram = null, string? WhatsApp = null, string? Eitaa = null, string? Bale = null,
     string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null,
-    bool IsPlanExpired = false);
+    bool IsPlanExpired = false, int MaxAdvanceDays = 90, double? DistanceKm = null);
 
 public sealed record BranchDto(
     Guid Id, Guid BusinessId, string Name, string Address, string TimeZoneId, int OpenHour, int CloseHour,
@@ -122,7 +122,7 @@ public sealed record BranchDto(
     double? Latitude = null, double? Longitude = null,
     string? Telegram = null, string? Instagram = null, string? WhatsApp = null, string? Eitaa = null, string? Bale = null,
     string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null,
-    string? Phone = null);
+    string? Phone = null, int MaxAdvanceDays = 90);
 public sealed record ServiceDto(Guid Id, Guid BusinessId, string Name, string Description, int DurationMinutes, decimal Price, string Currency, int SortOrder = 0);
 public sealed record ProviderDto(Guid Id, Guid BranchId, string Name, string Kind, Guid? UserId, string? AvatarUrl = null, IReadOnlyList<GalleryItemDto>? Gallery = null);
 public sealed record PublicReviewDto(Guid Id, int Rating, string Comment, string? ManagerReply, string CustomerName, DateTimeOffset CreatedAt);

@@ -36,31 +36,11 @@ var connectionString = NormalizePostgresConnectionString(rawConnectionString);
 // both components even though DbContext does not support parallel operations.
 builder.Services.AddDbContextFactory<AppDbContext>(options => options.UseNpgsql(connectionString));
 
-// بدون ذخیره‌ی کلیدها، با هر ری‌استارت/دیپلوی کانتینر همه‌ی کوکی‌های ورود و توکن‌های
-// antiforgery و توکن‌های برر موبایل باطل می‌شدند و کاربران بی‌دلیل از حساب بیرون می‌افتادند.
-var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
-if (string.IsNullOrWhiteSpace(dataProtectionKeysPath) && builder.Environment.IsDevelopment())
-{
-    dataProtectionKeysPath = Path.Combine(builder.Environment.ContentRootPath, "App_Data", "DataProtection-Keys");
-}
-if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
-{
-    try
-    {
-        Directory.CreateDirectory(dataProtectionKeysPath);
-        builder.Services.AddDataProtection()
-            .SetApplicationName("BeNobat")
-            .PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
-    }
-    catch (UnauthorizedAccessException)
-    {
-        var tempKeys = Path.Combine(Path.GetTempPath(), "BeNobat-Keys");
-        Directory.CreateDirectory(tempKeys);
-        builder.Services.AddDataProtection()
-            .SetApplicationName("BeNobat")
-            .PersistKeysToFileSystem(new DirectoryInfo(tempKeys));
-    }
-}
+// ذخیره کلیدهای DataProtection در دیتابیس تا با ری‌استارت یا دیپلوی کانتینر
+// توکن‌های برر موبایل و کوکی‌های ورود باطل نشوند.
+builder.Services.AddDataProtection()
+    .SetApplicationName("BeNobat")
+    .PersistKeysToDbContext<AppDbContext>();
 
 // پاک‌سازی دوره‌ای نوبت‌های «در انتظار»ی که زمانشان گذشته است.
 builder.Services.AddHostedService<AppointmentMaintenanceService>();

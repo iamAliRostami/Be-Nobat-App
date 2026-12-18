@@ -18,6 +18,11 @@ public static class CustomerEndpoints
             var result = await booking.GetAvailabilityAsync(businessId, branchId, ids, resourceId, date, ct);
             if (!result.Success)
             {
+                if (result.Failure == BookingFailure.OutsideHorizon && result.Branch is not null)
+                {
+                    var maxDays = BookingPolicy.ResolveMaxAdvanceDays(result.Business, result.Branch);
+                    return ApiResults.Error("outside_horizon", $"رزرو فقط از امروز تا {maxDays} روز آینده امکان‌پذیر است.", 400);
+                }
                 if (result.Failure == BookingFailure.NoEligibleProvider && result.Branch is not null)
                 {
                     var emptyDepositPct = result.Branch?.DepositPercentage ?? result.Business?.DepositPercentage ?? 0;
@@ -28,6 +33,7 @@ public static class CustomerEndpoints
                         totalDurationMinutes = result.DurationMinutes,
                         totalPrice = result.TotalPrice,
                         result.Currency,
+                        maxAdvanceDays = BookingPolicy.ResolveMaxAdvanceDays(result.Business, result.Branch),
                         depositPercentage = emptyDepositPct,
                         depositAmount = emptyDepositAmount,
                         depositCardNumber = result.Branch?.DepositCardNumber ?? result.Business?.DepositCardNumber,
@@ -52,6 +58,7 @@ public static class CustomerEndpoints
                 totalDurationMinutes = result.DurationMinutes,
                 totalPrice = result.TotalPrice,
                 result.Currency,
+                maxAdvanceDays = BookingPolicy.ResolveMaxAdvanceDays(result.Business, result.Branch),
                 depositPercentage = effectiveDepositPct,
                 depositAmount,
                 depositCardNumber,

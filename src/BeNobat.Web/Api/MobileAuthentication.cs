@@ -15,30 +15,66 @@ namespace BeNobat.Web.Api;
 public static class MobileAuthentication
 {
     public const string Scheme = "MobileBearer";
+    public const string RefreshScheme = "MobileRefresh";
     public const string SessionClaim = "benobat:mobile-session";
     public static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
+    public static readonly TimeSpan RefreshLifetime = TimeSpan.FromDays(90);
 }
 
-public sealed record MobileSession(string AccessToken, string TokenType, DateTimeOffset ExpiresAt, UserDto User);
+public sealed record MobileSession(string AccessToken, string TokenType, DateTimeOffset ExpiresAt, UserDto User, string? RefreshToken = null);
 internal sealed record MobileTicket(Guid UserId, string SessionId, string SecurityStamp, DateTimeOffset ExpiresAt);
 
 /// <summary>Opaque protected credentials backed by Identity's token store. Logout and security-stamp changes revoke them.</summary>
 public sealed class MobileTokenService(IDataProtectionProvider protection, UserManager<AppUser> users)
 {
     private readonly IDataProtector protector = protection.CreateProtector("BeNobat.MobileBearer.v1");
+    private readonly IDataProtector refreshProtector = protection.CreateProtector("BeNobat.MobileRefresh.v1");
     internal MobileTicket? Read(string token)
     {
         try { return JsonSerializer.Deserialize<MobileTicket>(protector.Unprotect(token)); }
         catch (Exception ex) when (ex is CryptographicException or JsonException or ArgumentException) { return null; }
     }
+    internal MobileTicket? ReadRefresh(string token)
+    {
+        try { return JsonSerializer.Deserialize<MobileTicket>(refreshProtector.Unprotect(token)); }
+        catch (Exception ex) when (ex is CryptographicException or JsonException or ArgumentException) { return null; }
+    }
     public async Task<MobileSession> IssueAsync(AppUser user)
     {
-        var expiresAt = DateTimeOffset.UtcNow.Add(MobileAuthentication.Lifetime);
-        var ticket = new MobileTicket(user.Id, Convert.ToHexString(RandomNumberGenerator.GetBytes(24)), await users.GetSecurityStampAsync(user), expiresAt);
+        var now = DateTimeOffset.UtcNow;
+        var sessionId = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        var securityStamp = await users.GetSecurityStampAsync(user);
+
+        var expiresAt = now.Add(MobileAuthentication.Lifetime);
+        var ticket = new MobileTicket(user.Id, sessionId, securityStamp, expiresAt);
         var token = protector.Protect(JsonSerializer.Serialize(ticket));
-        var result = await users.SetAuthenticationTokenAsync(user, MobileAuthentication.Scheme, ticket.SessionId, Hash(token));
+        var result = await users.SetAuthenticationTokenAsync(user, MobileAuthentication.Scheme, sessionId, Hash(token));
         if (!result.Succeeded) throw new InvalidOperationException("The mobile session could not be persisted.");
-        return new MobileSession(token, "Bearer", expiresAt, await UserAsync(user));
+
+        var refreshExpiresAt = now.Add(MobileAuthentication.RefreshLifetime);
+        var refreshTicket = new MobileTicket(user.Id, sessionId, securityStamp, refreshExpiresAt);
+        var refreshToken = refreshProtector.Protect(JsonSerializer.Serialize(refreshTicket));
+        var refreshResult = await users.SetAuthenticationTokenAsync(user, MobileAuthentication.RefreshScheme, sessionId, Hash(refreshToken));
+        if (!refreshResult.Succeeded) throw new InvalidOperationException("The mobile refresh token could not be persisted.");
+
+        return new MobileSession(token, "Bearer", expiresAt, await UserAsync(user), refreshToken);
+    }
+    public async Task<MobileSession?> RefreshAsync(string refreshToken)
+    {
+        var ticket = ReadRefresh(refreshToken);
+        if (ticket is null || ticket.ExpiresAt <= DateTimeOffset.UtcNow) return null;
+        var user = await users.FindByIdAsync(ticket.UserId.ToString());
+        if (user is null || (user.LockoutEnabled && user.LockoutEnd is { } until && until > DateTimeOffset.UtcNow) ||
+            !string.Equals(user.SecurityStamp, ticket.SecurityStamp, StringComparison.Ordinal))
+            return null;
+        var stored = await users.GetAuthenticationTokenAsync(user, MobileAuthentication.RefreshScheme, ticket.SessionId);
+        if (stored is null || !CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(stored), Encoding.ASCII.GetBytes(Hash(refreshToken))))
+            return null;
+
+        // Rotate: revoke old access & refresh tokens for this session and issue a fresh pair.
+        await users.RemoveAuthenticationTokenAsync(user, MobileAuthentication.Scheme, ticket.SessionId);
+        await users.RemoveAuthenticationTokenAsync(user, MobileAuthentication.RefreshScheme, ticket.SessionId);
+        return await IssueAsync(user);
     }
     public async Task<UserDto> UserAsync(AppUser user) => new(user.Id, user.DisplayName, user.Email, user.PhoneNumber,
         UserAvatar.Has(user) ? UserAvatar.Url(user) : null, (await users.GetRolesAsync(user)).ToArray());

@@ -241,7 +241,8 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
         DateOnly date, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var branch = definition.Branch!;
-        if (!BookingPolicy.IsWithinHorizon(date, BranchClock.LocalDate(now, branch.TimeZoneId)))
+        var maxAdvanceDays = BookingPolicy.ResolveMaxAdvanceDays(definition.Business, branch);
+        if (!BookingPolicy.IsWithinHorizon(date, BranchClock.LocalDate(now, branch.TimeZoneId), maxAdvanceDays))
             return definition with { Failure = BookingFailure.OutsideHorizon };
         var (strict, flexible, allSlots) = await SlotMapsAsync(db, definition.Business!.Id, branch,
             definition.Resources.Select(x => x.Id).ToList(), date, definition.DurationMinutes, now, null, cancellationToken);

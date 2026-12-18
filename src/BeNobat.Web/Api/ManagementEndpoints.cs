@@ -428,7 +428,8 @@ public static class ManagementEndpoints
             x.PlanExpiresAt,
             x.DaysUntilPlanExpiration,
             x.IsPlanExpired,
-            x.Branches.Count(b => b.DeletedAt == null && b.IsActive)));
+            x.Branches.Count(b => b.DeletedAt == null && b.IsActive),
+            x.MaxAdvanceDays));
 
     private static ManagementBusinessDto BusinessDto(Business x) => new(
         x.Id,
@@ -462,7 +463,8 @@ public static class ManagementEndpoints
         x.PlanExpiresAt,
         x.DaysUntilPlanExpiration,
         x.IsPlanExpired,
-        x.Branches.Count(b => b.DeletedAt == null && b.IsActive));
+        x.Branches.Count(b => b.DeletedAt == null && b.IsActive),
+        x.MaxAdvanceDays);
 
     private static Task<IResult> ListBusinesses(ApiScope scope, CancellationToken ct, string? q = null, int page = 1, int pageSize = 25)
     {
@@ -492,7 +494,7 @@ public static class ManagementEndpoints
 
     private static bool ValidBusiness(ManagementBusinessInput input) => Text(input.Name, 200, true) && Text(input.Slug, 100) &&
         Text(input.Category, 100, true) && Text(input.City, 100, true) && Text(input.Description, 5000) &&
-        Text(input.FirstBranchName, 200) && Text(input.FirstBranchAddress, 1000) && WeeklySchedule.Validate(input.FirstBranchWeeklyHours) == null && CancellationPolicy.IsValid(input.CancellationNoticeMinutes) && (string.IsNullOrWhiteSpace(input.Slug) || Regex.IsMatch(input.Slug.Trim(), "^[a-z0-9]+(-[a-z0-9]+)*$"));
+        Text(input.FirstBranchName, 200) && Text(input.FirstBranchAddress, 1000) && WeeklySchedule.Validate(input.FirstBranchWeeklyHours) == null && CancellationPolicy.IsValid(input.CancellationNoticeMinutes) && BookingPolicy.IsValidAdvanceDays(input.MaxAdvanceDays) && (string.IsNullOrWhiteSpace(input.Slug) || Regex.IsMatch(input.Slug.Trim(), "^[a-z0-9]+(-[a-z0-9]+)*$"));
 
     private static void ApplyBusiness(Business x, ManagementBusinessInput input, string slug, bool isPlatform = false)
     {
@@ -501,6 +503,7 @@ public static class ManagementEndpoints
         x.Category = Clean(input.Category);
         x.City = Clean(input.City);
         x.CancellationNoticeMinutes = input.CancellationNoticeMinutes ?? x.CancellationNoticeMinutes;
+        x.MaxAdvanceDays = input.MaxAdvanceDays ?? x.MaxAdvanceDays;
         x.Description = Clean(input.Description);
         x.RequiresApproval = input.RequiresApproval;
         if (input.DepositPercentage is not null) x.DepositPercentage = input.DepositPercentage;
@@ -766,7 +769,8 @@ public static class ManagementEndpoints
             x.Twitter,
             x.Aparat,
             x.Website,
-            x.Phone));
+            x.Phone,
+            x.MaxAdvanceDays));
     private static ManagementBranchDto BranchDto(Branch x) => new(
         x.Id, x.BusinessId, x.Name, x.Address, x.TimeZoneId, x.OpenHour, x.CloseHour, x.DeletedAt == null,
         WeeklySchedule.Read(x), x.Business != null ? x.Business.Name : null, x.IsApproved,
@@ -793,7 +797,8 @@ public static class ManagementEndpoints
         x.Twitter,
         x.Aparat,
         x.Website,
-        x.Phone
+        x.Phone,
+        x.MaxAdvanceDays
     );
 
     private static Task<IResult> ListBranches(AppDbContext db, ApiScope scope, CancellationToken ct, Guid? businessId = null, string? q = null, bool includeInactive = false, int page = 1, int pageSize = 25)
@@ -812,7 +817,7 @@ public static class ManagementEndpoints
 
     private static bool ValidBranch(ManagementBranchInput input)
     {
-        if (WeeklySchedule.Validate(input.WeeklyHours) is not null || !CancellationPolicy.IsValid(input.CancellationNoticeMinutes)) return false;
+        if (WeeklySchedule.Validate(input.WeeklyHours) is not null || !CancellationPolicy.IsValid(input.CancellationNoticeMinutes) || !BookingPolicy.IsValidAdvanceDays(input.MaxAdvanceDays)) return false;
         if (!Text(input.Name, 200, true) || !Text(input.Address, 1000) || !Text(input.TimeZoneId, 100, true) ||
             input.OpenHour is < 0 or > 23 || input.CloseHour is < 1 or > 24 || input.CloseHour <= input.OpenHour) return false;
         try { _ = TimeZoneInfo.FindSystemTimeZoneById(input.TimeZoneId); return true; }
@@ -823,7 +828,7 @@ public static class ManagementEndpoints
     private static void ApplyBranch(Branch item, ManagementBranchInput input)
     {
         item.Name = Clean(input.Name); item.Address = Clean(input.Address); item.TimeZoneId = input.TimeZoneId;
-        item.CancellationNoticeMinutes = input.CancellationNoticeMinutes; item.OpenHour = input.OpenHour; item.CloseHour = input.CloseHour;
+        item.CancellationNoticeMinutes = input.CancellationNoticeMinutes; item.MaxAdvanceDays = input.MaxAdvanceDays; item.OpenHour = input.OpenHour; item.CloseHour = input.CloseHour;
         item.Latitude = input.Latitude; item.Longitude = input.Longitude;
         if (input.Telegram is not null) item.Telegram = string.IsNullOrWhiteSpace(input.Telegram) ? null : input.Telegram.Trim();
         if (input.Instagram is not null) item.Instagram = string.IsNullOrWhiteSpace(input.Instagram) ? null : input.Instagram.Trim();
@@ -1675,27 +1680,40 @@ public static class ManagementEndpoints
         var orderedServices = requestedServiceIds.Select(id => servicesById[id]).ToList();
 
         AppUser? customer = null;
+        string? normalizedPhone = null;
         if (!string.IsNullOrWhiteSpace(input.PhoneNumber) && UserInputValidation.TryNormalizeIranianMobile(input.PhoneNumber, out var phone))
         {
+            normalizedPhone = phone;
             customer = await userManager.Users.FirstOrDefaultAsync(u => u.PhoneNumber == phone || u.UserName == phone, ct);
         }
 
-        if (customer is null)
+        if (customer is not null)
+        {
+            var incomingName = input.CustomerName?.Trim();
+            if (!string.IsNullOrWhiteSpace(incomingName) &&
+                (string.IsNullOrWhiteSpace(customer.DisplayName) || customer.DisplayName == "مشتری متفرقه"))
+            {
+                customer.DisplayName = incomingName;
+                await userManager.UpdateAsync(customer);
+            }
+        }
+        else
         {
             var randomSuffix = Guid.NewGuid().ToString("N")[..8];
-            var userName = !string.IsNullOrWhiteSpace(input.PhoneNumber) && UserInputValidation.TryNormalizeIranianMobile(input.PhoneNumber, out var p)
-                ? p
-                : $"walkin_{randomSuffix}";
+            var userName = normalizedPhone ?? $"walkin_{randomSuffix}";
 
             customer = new AppUser
             {
+                Id = Guid.CreateVersion7(),
                 UserName = userName,
                 DisplayName = string.IsNullOrWhiteSpace(input.CustomerName) ? "مشتری متفرقه" : input.CustomerName.Trim(),
-                PhoneNumber = !string.IsNullOrWhiteSpace(input.PhoneNumber) && UserInputValidation.TryNormalizeIranianMobile(input.PhoneNumber, out var ph) ? ph : null,
+                PhoneNumber = normalizedPhone,
+                LockoutEnabled = true,
                 SecurityStamp = Guid.NewGuid().ToString()
             };
 
-            var createRes = await userManager.CreateAsync(customer, "WalkIn_" + Guid.NewGuid().ToString("N")[..8] + "@123");
+            // ایجاد کاربر حضوری بدون رمز عبور تا در صورت مراجعه بعدی بتواند با همین شماره ثبت‌نام و تاریخچه خود را حفظ کند
+            var createRes = await userManager.CreateAsync(customer);
             if (!createRes.Succeeded)
                 return Invalid(string.Join(", ", createRes.Errors.Select(e => e.Description)));
             await userManager.AddToRoleAsync(customer, AppRoles.Customer);
@@ -2201,6 +2219,10 @@ public static class ManagementEndpoints
         var token = await users.GeneratePasswordResetTokenAsync(user);
         var result = await users.ResetPasswordAsync(user, token, password);
         if (!result.Succeeded) return IdentityError(result);
+
+        // رفع قفل احتمالی حساب پس از بازنشانی رمز عبور توسط مدیر
+        await users.SetLockoutEndDateAsync(user, null);
+        await users.ResetAccessFailedCountAsync(user);
 
         req.Status = PasswordResetRequestStatus.Resolved;
         req.ResolvedAt = DateTimeOffset.UtcNow;
@@ -3520,7 +3542,7 @@ public sealed record ManagementBusinessInput(
     string? DepositAccountHolder = null, string? AvatarBase64 = null, string? HeaderBase64 = null,
     string? Telegram = null, string? Instagram = null, string? WhatsApp = null, string? Eitaa = null, string? Bale = null,
     string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null,
-    string? PlanType = null, DateTimeOffset? PlanExpiresAt = null);
+    string? PlanType = null, DateTimeOffset? PlanExpiresAt = null, int? MaxAdvanceDays = null);
 
 public sealed record ManagementBusinessDto(
     Guid Id, string Name, string Slug, string Category, string City, string Description, bool RequiresApproval, bool Active,
@@ -3528,7 +3550,8 @@ public sealed record ManagementBusinessDto(
     int? DepositPercentage = null, string? DepositCardNumber = null, string? DepositIban = null, string? DepositAccountHolder = null,
     string? Telegram = null, string? Instagram = null, string? WhatsApp = null, string? Eitaa = null, string? Bale = null,
     string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null,
-    string? PlanType = null, DateTimeOffset? PlanStartedAt = null, DateTimeOffset? PlanExpiresAt = null, int? DaysUntilPlanExpiration = null, bool IsPlanExpired = false, int ActiveBranchesCount = 0);
+    string? PlanType = null, DateTimeOffset? PlanStartedAt = null, DateTimeOffset? PlanExpiresAt = null, int? DaysUntilPlanExpiration = null, bool IsPlanExpired = false, int ActiveBranchesCount = 0,
+    int MaxAdvanceDays = 90);
 
 public sealed record ManagementBranchInput(
     Guid BusinessId, string Name, string Address = "", string TimeZoneId = "Asia/Tehran", int OpenHour = 8, int CloseHour = 20,
@@ -3537,7 +3560,7 @@ public sealed record ManagementBranchInput(
     string? AvatarBase64 = null, string? HeaderBase64 = null, double? Latitude = null, double? Longitude = null,
     string? Telegram = null, string? Instagram = null, string? WhatsApp = null, string? Eitaa = null, string? Bale = null,
     string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null,
-    string? Phone = null);
+    string? Phone = null, int? MaxAdvanceDays = null);
 
 public sealed record ManagementBranchDto(
     Guid Id, Guid BusinessId, string Name, string Address, string TimeZoneId, int OpenHour, int CloseHour, bool Active,
@@ -3549,7 +3572,7 @@ public sealed record ManagementBranchDto(
     bool IsPlanExpired = false,
     string? Telegram = null, string? Instagram = null, string? WhatsApp = null, string? Eitaa = null, string? Bale = null,
     string? Rubika = null, string? LinkedIn = null, string? Twitter = null, string? Aparat = null, string? Website = null,
-    string? Phone = null);
+    string? Phone = null, int? MaxAdvanceDays = null);
 public sealed record ManagementResourceInput(Guid BranchId, string Name, string Kind = "staff", Guid? UserId = null, string? AvatarBase64 = null);
 public sealed record ManagementResourceDto(Guid Id, Guid BranchId, string Name, string Kind, Guid? UserId, bool Active, string? AvatarUrl = null);
 public sealed record ImageUploadInput(string? Data, string? ContentType);

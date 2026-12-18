@@ -1,5 +1,6 @@
 using BeNobat.Web.Domain;
 using BeNobat.Web.Security;
+using Microsoft.AspNetCore.DataProtection.EntityFrameworkCore;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
@@ -7,8 +8,9 @@ using Microsoft.EntityFrameworkCore;
 namespace BeNobat.Web.Infrastructure;
 
 public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
-    : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>(options)
+    : IdentityDbContext<AppUser, IdentityRole<Guid>, Guid>(options), IDataProtectionKeyContext
 {
+    public DbSet<DataProtectionKey> DataProtectionKeys => Set<DataProtectionKey>();
     public DbSet<Business> Businesses => Set<Business>();
     public DbSet<Branch> Branches => Set<Branch>();
     public DbSet<Service> Services => Set<Service>();
@@ -41,8 +43,11 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
         builder.HasDefaultSchema("benobat");
         builder.Entity<Business>().HasIndex(x => x.Slug).IsUnique();
         builder.Entity<Business>().Property(x => x.CancellationNoticeMinutes).HasDefaultValue(120).HasSentinel(-1);
+        builder.Entity<Business>().Property(x => x.MaxAdvanceDays).HasDefaultValue(BookingPolicy.MaxAdvanceDays).HasSentinel(-1);
         builder.Entity<Business>().ToTable(t => t.HasCheckConstraint("CK_Business_CancellationNotice", "\"CancellationNoticeMinutes\" BETWEEN 0 AND 129600"));
+        builder.Entity<Business>().ToTable(t => t.HasCheckConstraint("CK_Business_MaxAdvanceDays", "\"MaxAdvanceDays\" BETWEEN 1 AND 365"));
         builder.Entity<Branch>().ToTable(t => t.HasCheckConstraint("CK_Branch_CancellationNotice", "\"CancellationNoticeMinutes\" BETWEEN 0 AND 129600"));
+        builder.Entity<Branch>().ToTable(t => t.HasCheckConstraint("CK_Branch_MaxAdvanceDays", "\"MaxAdvanceDays\" BETWEEN 1 AND 365"));
         builder.Entity<Service>().ToTable(t => t.HasCheckConstraint("CK_Service_CancellationNotice", "\"CancellationNoticeMinutes\" BETWEEN 0 AND 129600"));
         builder.Entity<BranchService>().ToTable(t => t.HasCheckConstraint("CK_BranchService_CancellationNotice", "\"CancellationNoticeMinutes\" BETWEEN 0 AND 129600"));
         builder.Entity<CategoryDefinition>().Property(x => x.Kind).HasConversion<string>();

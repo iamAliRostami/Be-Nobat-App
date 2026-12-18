@@ -90,6 +90,10 @@
                         <div class="field-full">
                             <CancellationNoticeEditor Label="مهلت لغو کسب‌وکار" @bind-Value="Form.CancellationNoticeMinutes" AllowInherit="false" />
                         </div>
+                        <label class="field-half">
+                            <span>حداکثر روز مجاز رزرو آینده (۱ تا ۳۶۵)</span>
+                            <input type="number" min="1" max="365" placeholder="۹۰" @bind="Form.MaxAdvanceDays" />
+                        </label>
                         <div class="field-full">
                             <h3 class="section-title" style="margin-top:14px;"><span>💳</span> تنظیمات بیعانه نوبت (اختیاری)</h3>
                             <p style="font-size:12px;color:var(--text-muted,#757575);margin-top:2px;margin-bottom:8px;">در صورت تعیین درصد بیعانه، نوبت‌های این کسب‌وکار مشروط به پرداخت بیعانه و الصاق تصویر فیش واریز خواهند بود.</p>
@@ -474,7 +478,7 @@
             FirstBranchAddress = firstBranch?.Address ?? "",
             FirstBranchWeeklyHours = firstBranch is null ? WeeklySchedule.Default() : WeeklySchedule.Read(firstBranch),
             Name = x.Name, Slug = x.Slug, Category = x.Category, City = x.City,
-            Description = x.Description, RequiresApproval = x.RequiresApproval, CancellationNoticeMinutes = x.CancellationNoticeMinutes,
+            Description = x.Description, RequiresApproval = x.RequiresApproval, CancellationNoticeMinutes = x.CancellationNoticeMinutes, MaxAdvanceDays = x.MaxAdvanceDays,
             DepositPercentage = x.DepositPercentage,
             DepositCardNumber = x.DepositCardNumber,
             DepositIban = x.DepositIban,
@@ -526,6 +530,7 @@
             return "شهر، توضیحات، نام شعبه یا ایمیل بیش از حد طولانی است.";
         if (form.FirstBranchName.Length == 0 || form.FirstBranchAddress.Length > 1000) return "نام و نشانی شعبه معتبر نیست.";
         if (form.CancellationNoticeMinutes is null || !CancellationPolicy.IsValid(form.CancellationNoticeMinutes)) return "مهلت لغو باید بین صفر و ۱۲۹۶۰۰ دقیقه باشد.";
+if (form.MaxAdvanceDays is null || !BookingPolicy.IsValidAdvanceDays(form.MaxAdvanceDays, allowNull: false)) return "بازه مجاز رزرو باید بین ۱ تا ۳۶۵ روز باشد.";
         return WeeklySchedule.Validate(form.FirstBranchWeeklyHours);
     }
 
@@ -580,6 +585,7 @@
             business.Description = Form.Description;
             business.RequiresApproval = Form.RequiresApproval;
             business.CancellationNoticeMinutes = Form.CancellationNoticeMinutes ?? 120;
+business.MaxAdvanceDays = Form.MaxAdvanceDays ?? BookingPolicy.MaxAdvanceDays;
             business.DepositPercentage = Form.DepositPercentage;
             business.DepositCardNumber = string.IsNullOrWhiteSpace(Form.DepositCardNumber) ? null : Form.DepositCardNumber.Trim();
             business.DepositIban = string.IsNullOrWhiteSpace(Form.DepositIban) ? null : Form.DepositIban.Trim();
@@ -657,6 +663,7 @@
                     fallbackBiz.Description = Form.Description;
                     fallbackBiz.RequiresApproval = Form.RequiresApproval;
                     fallbackBiz.CancellationNoticeMinutes = Form.CancellationNoticeMinutes ?? 120;
+fallbackBiz.MaxAdvanceDays = Form.MaxAdvanceDays ?? BookingPolicy.MaxAdvanceDays;
                     fallbackBiz.DepositPercentage = Form.DepositPercentage;
                     fallbackBiz.DepositCardNumber = string.IsNullOrWhiteSpace(Form.DepositCardNumber) ? null : Form.DepositCardNumber.Trim();
                     fallbackBiz.DepositIban = string.IsNullOrWhiteSpace(Form.DepositIban) ? null : Form.DepositIban.Trim();
@@ -926,6 +933,7 @@
     private sealed class BusinessInput
     {
         public int? CancellationNoticeMinutes { get; set; } = 120;
+public int? MaxAdvanceDays { get; set; } = BookingPolicy.MaxAdvanceDays;
         public string Name { get; set; } = "";
         public string Slug { get; set; } = "";
         public string Category { get; set; } = "عمومی";

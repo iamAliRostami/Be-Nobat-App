@@ -36,6 +36,8 @@ public static class AuthenticationEndpoints
 
             if (user is null) return ApiResults.Error("invalid_credentials", "Email or password is incorrect.", 401);
             if (user.LockoutEnabled && user.LockoutEnd > DateTimeOffset.UtcNow) return ApiResults.Error("account_locked", "This account is temporarily unavailable.", 401);
+            if (string.IsNullOrEmpty(user.PasswordHash))
+                return ApiResults.Error("password_not_set", "برای این شماره هنوز رمز عبوری ثبت نشده است. لطفاً از بخش «ثبت‌نام» با همین شماره رمز عبور خود را تعیین کنید.", 401);
             var result = await signIn.CheckPasswordSignInAsync(user, input.Password, lockoutOnFailure: true);
             if (!result.Succeeded) return ApiResults.Error(result.IsLockedOut ? "account_locked" : "invalid_credentials", "Email or password is incorrect.", 401);
             return Results.Ok(await tokens.IssueAsync(user));
@@ -105,8 +107,45 @@ public static class AuthenticationEndpoints
                     return ApiResults.Error("duplicate_email", "This email is already registered.", 409);
             }
 
-            if (await users.Users.AnyAsync(u => u.PhoneNumber == phone || u.UserName == phone))
-                return ApiResults.Error("duplicate_phone", "This mobile number is already registered.", 409);
+            var existingByPhone = await users.Users.FirstOrDefaultAsync(u => u.PhoneNumber == phone || u.UserName == phone);
+            if (existingByPhone is not null)
+            {
+                if (!string.IsNullOrEmpty(existingByPhone.PasswordHash))
+                    return ApiResults.Error("duplicate_phone", "This mobile number is already registered.", 409);
+
+                // حساب مشتری حضوری بدون رمز عبور: با ثبت‌نام، رمز عبور روی همین حساب تنظیم می‌شود و تاریخچه نوبت‌ها حفظ می‌گردد.
+                var addPassRes = await users.AddPasswordAsync(existingByPhone, input.Password);
+                if (!addPassRes.Succeeded)
+                {
+                    if (addPassRes.Errors.Any(e => e.Code.StartsWith("Password", StringComparison.OrdinalIgnoreCase)))
+                        return ApiResults.Error("weak_password", string.Join(" ", addPassRes.Errors.Select(e => e.Description)));
+                    return IdentityError(addPassRes);
+                }
+
+                existingByPhone.DisplayName = displayName;
+                existingByPhone.PhoneNumber = phone;
+                existingByPhone.UserName = phone;
+                if (email is not null) existingByPhone.Email = email;
+                await users.UpdateAsync(existingByPhone);
+                await users.SetLockoutEndDateAsync(existingByPhone, null);
+                await users.ResetAccessFailedCountAsync(existingByPhone);
+                if (!await users.IsInRoleAsync(existingByPhone, AppRoles.Customer))
+                    await users.AddToRoleAsync(existingByPhone, AppRoles.Customer);
+
+                if (invitedBranch is not null)
+                {
+                    db.BranchMemberships.Add(new BranchMembership
+                    {
+                        BranchId = invitedBranch.Id,
+                        UserId = existingByPhone.Id,
+                        Role = AppRoles.Staff
+                    });
+                    await db.SaveChangesAsync();
+                    await TeamRoleSync.SyncAsync(users, db, existingByPhone);
+                }
+
+                return Results.Created("/api/v1/me", await tokens.IssueAsync(existingByPhone));
+            }
 
             var user = new AppUser { Id = Guid.CreateVersion7(), UserName = phone, Email = email, DisplayName = displayName, PhoneNumber = phone, LockoutEnabled = true };
             var result = await users.CreateAsync(user, input.Password);
@@ -133,11 +172,23 @@ public static class AuthenticationEndpoints
 
             return Results.Created("/api/v1/me", await tokens.IssueAsync(user));
         }).AllowAnonymous().RequireRateLimiting("mobile-auth");
+        auth.MapPost("/refresh", async (RefreshInput input, MobileTokenService tokens) =>
+        {
+            if (string.IsNullOrWhiteSpace(input.RefreshToken) || input.RefreshToken.Length > 8192)
+                return ApiResults.Error("invalid_input", "A valid refresh token is required.");
+            var session = await tokens.RefreshAsync(input.RefreshToken.Trim());
+            if (session is null)
+                return ApiResults.Error("invalid_refresh_token", "Session expired. Please sign in again.", 401);
+            return Results.Ok(session);
+        }).AllowAnonymous().RequireRateLimiting("mobile-auth");
         auth.MapPost("/logout", async (HttpContext http, UserManager<AppUser> users) =>
         {
             var user = await users.GetUserAsync(http.User);
             if (user is not null && http.User.FindFirst(MobileAuthentication.SessionClaim)?.Value is { } session)
+            {
                 await users.RemoveAuthenticationTokenAsync(user, MobileAuthentication.Scheme, session);
+                await users.RemoveAuthenticationTokenAsync(user, MobileAuthentication.RefreshScheme, session);
+            }
             return Results.NoContent();
         }).RequireAuthorization(new AuthorizeAttribute { AuthenticationSchemes = MobileAuthentication.Scheme });
 
@@ -209,3 +260,4 @@ public sealed record PasswordInput(string? CurrentPassword, string? NewPassword)
 public sealed record EmailInput(string? Email, string? CurrentPassword);
 public sealed record AvatarInput(string? ContentType, string? DataBase64);
 public sealed record ForgotPasswordInput(string? Identifier);
+public sealed record RefreshInput(string? RefreshToken);

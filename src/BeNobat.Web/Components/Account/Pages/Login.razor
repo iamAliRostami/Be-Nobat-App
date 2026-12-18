@@ -112,6 +112,12 @@
             return;
         }
 
+        if (string.IsNullOrEmpty(user.PasswordHash))
+        {
+            ErrorMessage = "برای این شماره هنوز رمز عبوری ثبت نشده است. لطفاً از بخش «ثبت‌نام» با همین شماره رمز عبور خود را تعیین کنید.";
+            return;
+        }
+
         var result = await SignInManager.PasswordSignInAsync(
             user.UserName!,
             Input!.Password,

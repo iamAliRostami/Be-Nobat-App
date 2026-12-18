@@ -193,6 +193,15 @@
 
                 <div class="weekly-schedule-wrapper">
                     <CancellationNoticeEditor Label="مهلت لغو شعبه" @bind-Value="BranchForm.CancellationNoticeMinutes" />
+                    <div style="margin:10px 0;">
+                        <label style="display:flex; flex-direction:column; gap:6px; font-size:13px;">
+                            <span>محدودیت بازه رزرو آینده (اختیاری - خالی = پیروی از کسب‌وکار):</span>
+                            <div style="display:flex; align-items:center; gap:8px;">
+                                <input type="number" min="1" max="365" style="max-width:140px;" placeholder="پیش‌فرض کسب‌وکار" @bind="BranchForm.MaxAdvanceDays" />
+                                <span style="color:var(--text-muted); font-size:12px;">روز آینده (۱ تا ۳۶۵)</span>
+                            </div>
+                        </label>
+                    </div>
                     <WeeklyHoursEditor Hours="BranchForm.WeeklyHours" />
                 </div>
 
@@ -752,7 +761,7 @@
             OpenHour = branch.OpenHour,
             CloseHour = branch.CloseHour,
             TimeZoneId = branch.TimeZoneId,
-            WeeklyHours = WeeklySchedule.Read(branch), CancellationNoticeMinutes = branch.CancellationNoticeMinutes,
+            WeeklyHours = WeeklySchedule.Read(branch), CancellationNoticeMinutes = branch.CancellationNoticeMinutes, MaxAdvanceDays = branch.MaxAdvanceDays,
             DepositPercentage = branch.DepositPercentage,
             DepositCardNumber = branch.DepositCardNumber,
             DepositIban = branch.DepositIban,
@@ -781,7 +790,7 @@
         SavingBranch = true;
         try
         {
-            Error = !CancellationPolicy.IsValid(BranchForm.CancellationNoticeMinutes) ? "مهلت لغو باید بین صفر و ۱۲۹۶۰۰ دقیقه باشد." : WeeklySchedule.Validate(BranchForm.WeeklyHours);
+            Error = !CancellationPolicy.IsValid(BranchForm.CancellationNoticeMinutes) ? "مهلت لغو باید بین صفر و ۱۲۹۶۰۰ دقیقه باشد." : !BookingPolicy.IsValidAdvanceDays(BranchForm.MaxAdvanceDays) ? "بازه مجاز رزرو باید بین ۱ تا ۳۶۵ روز (یا خالی برای پیروی از کسب‌وکار) باشد." : WeeklySchedule.Validate(BranchForm.WeeklyHours);
             if (Error is not null) return;
             if (BranchForm.BusinessId == Guid.Empty || string.IsNullOrWhiteSpace(BranchForm.Name) || BranchForm.CloseHour <= BranchForm.OpenHour)
             {
@@ -812,6 +821,7 @@
             if (EditingBranchId is not null) await Db.Entry(branch).Collection(x => x.AvailabilityRules).LoadAsync();
             branch.TimeZoneId = BranchForm.TimeZoneId;
             branch.CancellationNoticeMinutes = BranchForm.CancellationNoticeMinutes;
+branch.MaxAdvanceDays = BranchForm.MaxAdvanceDays;
 
             branch.BusinessId = BranchForm.BusinessId;
             branch.Name = BranchForm.Name.Trim();
@@ -1461,6 +1471,7 @@
     private sealed class BranchInput
     {
         public int? CancellationNoticeMinutes { get; set; }
+public int? MaxAdvanceDays { get; set; }
         public Guid BusinessId { get; set; }
         public string Name { get; set; } = "";
         public string Address { get; set; } = "";

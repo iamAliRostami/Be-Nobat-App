@@ -355,7 +355,8 @@ else
 
     private string? ZoneId => SelectedBranch?.TimeZoneId;
     private DateOnly Today => BranchClock.Today(ZoneId);
-    private DateOnly MaxDate => Today.AddDays(BookingPolicy.MaxAdvanceDays);
+    private int EffectiveMaxAdvanceDays => BookingPolicy.ResolveMaxAdvanceDays(Business, SelectedBranch);
+    private DateOnly MaxDate => Today.AddDays(EffectiveMaxAdvanceDays);
     private bool CanGoPrev => WindowStart > Today;
     private bool CanGoNext => WindowStart.AddDays(WindowDays) <= MaxDate;
 
@@ -552,7 +553,7 @@ else
     {
         if (IsLoadingSlots) return;
         if (date < Today) return;
-        if (date > MaxDate) { ErrorMessage = $"رزرو فقط تا {BookingPolicy.MaxAdvanceDays} روز آینده امکان‌پذیر است."; return; }
+        if (date > MaxDate) { ErrorMessage = $"رزرو فقط تا {EffectiveMaxAdvanceDays} روز آینده امکان‌پذیر است."; return; }
         ErrorMessage = null;
         SelectedDate = date; SelectedSlot = null; TermsAccepted = false;
         // فقط وقتی تاریخ انتخاب‌شده (از تقویم کشویی) بیرون از هفته‌ی نمایش‌داده‌شده است، نوار روزها جابه‌جا می‌شود.
@@ -613,7 +614,7 @@ else
             if (version != SlotsLoadVersion) return;
             if (!availability.Success)
             {
-                ErrorMessage = BookingFailureMessage(availability.Failure!.Value);
+                ErrorMessage = BookingFailureMessage(availability.Failure!.Value, EffectiveMaxAdvanceDays);
                 return;
             }
             foreach (var service in availability.Services)
@@ -847,7 +848,7 @@ else
         if (!result.Success)
         {
             var failure = result.Failure!.Value;
-            var message = BookingFailureMessage(failure);
+            var message = BookingFailureMessage(failure, EffectiveMaxAdvanceDays);
             if (failure is BookingFailure.TermsChanged or BookingFailure.ServiceUnavailable or BookingFailure.NoEligibleProvider
                 or BookingFailure.BusinessUnavailable or BookingFailure.BranchUnavailable)
             {
@@ -876,7 +877,7 @@ else
         Step = 4;
     }
 
-    private static string BookingFailureMessage(BookingFailure failure) => failure switch
+    private static string BookingFailureMessage(BookingFailure failure, int maxAdvanceDays = BookingPolicy.MaxAdvanceDays) => failure switch
     {
         BookingFailure.TermsNotAccepted => "برای ثبت نوبت ابتدا قوانین رزرو را مطالعه و تأیید کنید.",
         BookingFailure.InvalidPhone => "شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.",
@@ -885,7 +886,7 @@ else
         BookingFailure.BranchUnavailable => "این شعبه دیگر قابل رزرو نیست؛ شعبه دیگری را انتخاب کنید.",
         BookingFailure.ServiceUnavailable => "یکی از خدمات انتخاب‌شده دیگر در این شعبه فعال نیست؛ خدمات را دوباره انتخاب کنید.",
         BookingFailure.NoEligibleProvider => "کارمند واجد شرایطی برای همه خدمات انتخاب‌شده وجود ندارد؛ خدمات یا شعبه را تغییر دهید.",
-        BookingFailure.OutsideHorizon => $"رزرو فقط از امروز تا {BookingPolicy.MaxAdvanceDays} روز آینده امکان‌پذیر است.",
+        BookingFailure.OutsideHorizon => $"رزرو فقط از امروز تا {maxAdvanceDays} روز آینده امکان‌پذیر است.",
         BookingFailure.TooSoon => "رزرو باید حداقل ۳۰ دقیقه پیش از شروع نوبت انجام شود.",
         BookingFailure.TermsChanged => "قیمت یا مدت خدمات تغییر کرده است؛ اطلاعات به‌روز را بررسی و زمان را دوباره انتخاب کنید.",
         BookingFailure.SlotUnavailable => "این زمان دیگر قابل رزرو نیست؛ لطفاً یکی از زمان‌های به‌روز را انتخاب کنید.",

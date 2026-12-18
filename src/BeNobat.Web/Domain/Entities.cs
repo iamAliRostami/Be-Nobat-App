@@ -41,6 +41,7 @@ public interface ISocialMediaHolder
 public sealed class Business : Entity, ISocialMediaHolder
 {
     public int CancellationNoticeMinutes { get; set; } = 120;
+    public int MaxAdvanceDays { get; set; } = BookingPolicy.MaxAdvanceDays;
 
     public required string Name { get; set; }
     public string Slug { get; set; } = string.Empty;
@@ -110,6 +111,7 @@ public sealed class FavoriteBusiness : Entity
 public sealed class Branch : Entity, ISocialMediaHolder
 {
     public int? CancellationNoticeMinutes { get; set; }
+    public int? MaxAdvanceDays { get; set; }
 
     public Guid BusinessId { get; set; }
     public required string Name { get; set; }
