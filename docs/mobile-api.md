@@ -46,6 +46,7 @@ Sessions expire after seven days. Each request validates the Identity security s
 | POST | `/appointments` | Creates an appointment; HTTP 201 |
 | GET | `/appointments` | Own history; optional status, paginated |
 | GET | `/appointments/{id}` | Own appointment |
+| GET | `/appointments/{id}/receipt` | Private receipt download for the customer, the branch owner or manager, or a platform administrator |
 | POST | `/appointments/{id}/cancel` | Conditional customer cancellation → appointment |
 | POST | `/appointments/{id}/review` | `{rating,comment}` → pending review, HTTP 201 |
 
@@ -55,9 +56,11 @@ Slots return `{date,timeZoneId,totalDurationMinutes,totalPrice,currency,slots:[{
 
 Submit `{businessId,branchId,serviceIds:[...],resourceId,startsAt,phoneNumber,customerNote,termsAccepted:true,expectedPrice?,expectedDurationMinutes?}` to book. Submit the last two values from the shown slot summary to detect changed terms. The server validates active parent records, branch/service/provider assignments, lead time, the 90-day horizon, opening rules, provider conflicts, customer overlap, and the active-appointment cap. Concurrent bookings are serialized through PostgreSQL locks. The server fixes the final duration and price; client-calculated values cannot override them.
 
+When the selected branch or business requires a deposit, submit `depositReceiptBase64` and `depositReceiptContentType` with the booking. `depositTrackingCode` is optional. The server accepts JPEG, PNG, or WebP up to 5 MiB and checks the declared MIME type against the file signature. Missing and invalid files return HTTP 400 with `deposit_receipt_required` or `invalid_deposit_receipt`. Oversized files return HTTP 413.
+
 Booking error codes include `terms_required`, `invalid_phone`, `business_unavailable`, `branch_unavailable`, `service_unavailable`, `no_provider`, `outside_horizon`, `too_soon`, `terms_changed`, `slot_unavailable`, `customer_overlap`, and `active_limit`. Refresh slots after a conflict or changed terms.
 
-An appointment is `{id,businessId,businessName,branchId,branchName,timeZoneId,serviceNames,resourceId,resourceName,startsAt,endsAt,status,finalPrice,currency,customerNote,trackingCode,canCancel,canReview,reviewId}`. Status is `Pending`, `Confirmed`, `Completed`, `Cancelled`, or `NoShow`. History remains readable after a referenced business/branch/service is disabled. Cancellation requires an active status and at least two hours' notice. Reviews require eligible attended appointments; one review per appointment is enforced in PostgreSQL. Reviews enter moderation as `Pending` and do not appear publicly before publication.
+An appointment is `{id,businessId,businessName,branchId,branchName,timeZoneId,serviceNames,resourceId,resourceName,startsAt,endsAt,status,finalPrice,currency,customerNote,trackingCode,canCancel,canReview,reviewId}`. Booking, detail, and history responses also include `depositRequired`, `depositPercentage`, `depositAmount`, `depositTrackingCode`, `depositPaidAt`, `hasDepositReceipt`, and `depositReceiptUrl`. The timestamp records submission of the deposit evidence. The receipt URL requires the same mobile session as the appointment API. Status is `Pending`, `Confirmed`, `Completed`, `Cancelled`, or `NoShow`. History remains readable after a referenced business/branch/service is disabled. Cancellation requires an active status and at least two hours' notice. Reviews require eligible attended appointments; one review per appointment is enforced in PostgreSQL. Reviews enter moderation as `Pending` and do not appear publicly before publication.
 
 ## Management
 

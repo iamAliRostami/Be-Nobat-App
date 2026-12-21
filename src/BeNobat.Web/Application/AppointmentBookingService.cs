@@ -12,6 +12,7 @@ public enum BookingFailure
     InvalidRequest, TermsNotAccepted, InvalidPhone, CustomerNotFound, BusinessUnavailable,
     BranchUnavailable, ServiceUnavailable, NoEligibleProvider, OutsideHorizon, TooSoon,
     TermsChanged, SlotUnavailable, CustomerOverlap, ActiveLimitReached,
+    DepositReceiptRequired, InvalidDepositReceipt, DepositReceiptTooLarge,
 }
 
 public sealed record AppointmentBookingRequest(
@@ -71,6 +72,9 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
         if (!UserInputValidation.TryNormalizeIranianMobile(request.PhoneNumber ?? "", out var phone)) return Failed(BookingFailure.InvalidPhone);
         if (customerId == Guid.Empty || request.StartsAt == default || (request.CustomerNote?.Length ?? 0) > 500)
             return Failed(BookingFailure.InvalidRequest);
+        if (BookingReceipt.Read(request.DepositReceiptBase64, request.DepositReceiptContentType,
+                out var receiptData, out var receiptContentType) is { } receiptFailure)
+            return Failed(receiptFailure);
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -96,6 +100,11 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
             (request.ExpectedDurationMinutes is int expectedDuration && expectedDuration != definition.DurationMinutes))
             return Failed(BookingFailure.TermsChanged);
 
+        var effectiveDepositPct = definition.Branch?.DepositPercentage ?? definition.Business?.DepositPercentage ?? 0;
+        var depositRequired = effectiveDepositPct > 0;
+        if (depositRequired && receiptData is null) return Failed(BookingFailure.DepositReceiptRequired);
+        var depositAmount = depositRequired ? Math.Round((definition.TotalPrice * effectiveDepositPct) / 100m) : 0m;
+
         var now = DateTimeOffset.UtcNow;
         var start = request.StartsAt.ToUniversalTime();
         if (!BookingPolicy.IsBookable(start, now)) return Failed(BookingFailure.TooSoon);
@@ -119,16 +128,6 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
             && (a.Status == AppointmentStatus.Pending || a.Status == AppointmentStatus.Confirmed) && a.EndsAt >= now, cancellationToken);
         if (activeCount >= BookingPolicy.MaxActiveAppointmentsPerCustomer) return Failed(BookingFailure.ActiveLimitReached);
 
-        var effectiveDepositPct = definition.Branch?.DepositPercentage ?? definition.Business?.DepositPercentage ?? 0;
-        var depositRequired = effectiveDepositPct > 0;
-        var depositAmount = depositRequired ? Math.Round((definition.TotalPrice * effectiveDepositPct) / 100m) : 0m;
-
-        byte[]? receiptData = null;
-        if (!string.IsNullOrWhiteSpace(request.DepositReceiptBase64))
-        {
-            try { receiptData = Convert.FromBase64String(request.DepositReceiptBase64); } catch { }
-        }
-
         var appointment = new Appointment
         {
             BranchId = definition.Branch!.Id,
@@ -146,9 +145,9 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
             DepositPercentage = effectiveDepositPct,
             DepositAmount = depositAmount,
             DepositTrackingCode = request.DepositTrackingCode?.Trim(),
-            DepositReceiptContentType = receiptData != null ? (request.DepositReceiptContentType ?? "image/jpeg") : null,
+            DepositReceiptContentType = receiptContentType,
             DepositReceiptData = receiptData,
-            DepositPaidAt = depositRequired && (!string.IsNullOrWhiteSpace(request.DepositTrackingCode) || receiptData != null) ? DateTimeOffset.UtcNow : null,
+            DepositPaidAt = depositRequired ? now : null,
         };
         foreach (var service in definition.Services)
             appointment.Services.Add(new AppointmentService

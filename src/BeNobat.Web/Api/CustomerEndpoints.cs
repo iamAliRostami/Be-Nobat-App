@@ -3,6 +3,7 @@ using BeNobat.Web.Domain;
 using BeNobat.Web.Infrastructure;
 using BeNobat.Web.Security;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
 namespace BeNobat.Web.Api;
@@ -127,11 +128,13 @@ public static class CustomerEndpoints
         customer.MapPost("/appointments", async (BookingInput input, ApiScope scope, AppointmentBookingService booking, AppDbContext db, CancellationToken ct) =>
         {
             var result = await booking.BookAsync(scope.UserId, new AppointmentBookingRequest(input.BusinessId, input.BranchId, input.ServiceIds ?? [], input.ResourceId, input.StartsAt,
-                input.PhoneNumber, input.CustomerNote, input.TermsAccepted, input.ExpectedPrice, input.ExpectedDurationMinutes), ct);
+                input.PhoneNumber, input.CustomerNote, input.TermsAccepted, input.ExpectedPrice, input.ExpectedDurationMinutes,
+                DepositTrackingCode: input.DepositTrackingCode, DepositReceiptBase64: input.DepositReceiptBase64,
+                DepositReceiptContentType: input.DepositReceiptContentType), ct);
             if (!result.Success) return Failure(result.Failure!.Value);
             var dto = await AppointmentDetail(db, result.Appointment!.Id, scope.UserId, ct);
             return Results.Created($"/api/v1/appointments/{result.Appointment.Id}", dto);
-        });
+        }).WithMetadata(new RequestSizeLimitAttribute(10 * 1024 * 1024));
         customer.MapGet("/appointments", async (ApiScope scope, AppDbContext db, int? page, int? pageSize, string? status, CancellationToken ct) =>
         {
             var query = History(db).Where(a => a.CustomerId == scope.UserId);
@@ -152,6 +155,7 @@ public static class CustomerEndpoints
             var dto = await AppointmentDetail(db, appointmentId, scope.UserId, ct);
             return dto is null ? ApiResults.Error("not_found", "Appointment was not found.", 404) : Results.Ok(dto);
         });
+        customer.MapGet("/appointments/{appointmentId:guid}/receipt", AppointmentReceiptEndpoints.Get);
         customer.MapPost("/appointments/{appointmentId:guid}/cancel", async (Guid appointmentId, ApiScope scope, AppDbContext db, CancellationToken ct) =>
         {
             var now = DateTimeOffset.UtcNow;
@@ -295,9 +299,20 @@ public static class CustomerEndpoints
             BookingFailure.SlotUnavailable => ("slot_unavailable", "نوبت انتخابی دیگر در دسترس نیست یا رزرو شده است."),
             BookingFailure.CustomerOverlap => ("customer_overlap", "شما در این بازه زمانی نوبت فعال دیگری دارید."),
             BookingFailure.ActiveLimitReached => ("active_limit", "سقف تعداد نوبت‌های فعال شما تکمیل شده است."),
+            BookingFailure.DepositReceiptRequired => ("deposit_receipt_required", "تصویر فیش بیعانه را الصاق کنید."),
+            BookingFailure.InvalidDepositReceipt => ("invalid_deposit_receipt", "تصویر فیش باید JPEG، PNG یا WebP معتبر باشد."),
+            BookingFailure.DepositReceiptTooLarge => ("deposit_receipt_too_large", "حجم تصویر فیش نباید بیشتر از ۵ مگابایت باشد."),
             _ => ("invalid_input", "امکان تکمیل رزرو وجود ندارد. لطفاً مجدداً بررسی فرمایید."),
         };
-        var status = failure is BookingFailure.CustomerNotFound ? 401 : failure is BookingFailure.InvalidRequest or BookingFailure.InvalidPhone or BookingFailure.TermsNotAccepted or BookingFailure.OutsideHorizon or BookingFailure.TooSoon ? 400 : 409;
+        var status = failure switch
+        {
+            BookingFailure.CustomerNotFound => 401,
+            BookingFailure.DepositReceiptTooLarge => 413,
+            BookingFailure.InvalidRequest or BookingFailure.InvalidPhone or BookingFailure.TermsNotAccepted
+                or BookingFailure.OutsideHorizon or BookingFailure.TooSoon
+                or BookingFailure.DepositReceiptRequired or BookingFailure.InvalidDepositReceipt => 400,
+            _ => 409,
+        };
         return ApiResults.Error(code, msg, status);
     }
     private static IQueryable<Appointment> History(AppDbContext db) => db.Appointments.IgnoreQueryFilters().AsNoTracking().Where(a => a.DeletedAt == null)
@@ -311,7 +326,9 @@ public static class CustomerEndpoints
     }
     private static AppointmentDto ToDto(Appointment a, Guid? review) => new(a.Id, a.Branch.BusinessId, a.Branch.Business.Name, a.BranchId, a.Branch.Name, a.Branch.TimeZoneId,
         a.Services.Count > 0 ? a.Services.Select(s => s.Service.Name).ToArray() : [a.Service.Name], a.ResourceId, a.Resource?.Name, a.StartsAt, a.EndsAt, a.Status.ToString(), a.FinalPrice,
-        a.Currency, a.CustomerNote, a.TrackingCode, BookingPolicy.CanCustomerCancel(a, DateTimeOffset.UtcNow), review == null && a.Branch.DeletedAt == null && a.Branch.Business.DeletedAt == null && BookingPolicy.CanCustomerReview(a, DateTimeOffset.UtcNow), review, CancellationPolicy.NoticeMinutes(a), CancellationPolicy.Deadline(a));
+        a.Currency, a.CustomerNote, a.TrackingCode, BookingPolicy.CanCustomerCancel(a, DateTimeOffset.UtcNow), review == null && a.Branch.DeletedAt == null && a.Branch.Business.DeletedAt == null && BookingPolicy.CanCustomerReview(a, DateTimeOffset.UtcNow), review, CancellationPolicy.NoticeMinutes(a), CancellationPolicy.Deadline(a),
+        a.DepositRequired, a.DepositPercentage, a.DepositAmount, a.DepositTrackingCode, a.DepositPaidAt,
+        a.DepositReceiptData != null, a.DepositReceiptData != null ? AppointmentReceiptEndpoints.ApiUrl(a.Id) : null);
 }
 public sealed record SlotDto(Guid ResourceId, string ResourceName, DateTimeOffset StartsAt, DateTimeOffset EndsAt, bool IsAvailable = true, string Status = "Available");
 public sealed record BookingInput(Guid BusinessId, Guid BranchId, Guid[]? ServiceIds, Guid? ResourceId, DateTimeOffset StartsAt, string? PhoneNumber, string? CustomerNote, bool TermsAccepted, decimal? ExpectedPrice = null, int? ExpectedDurationMinutes = null, string? DepositTrackingCode = null, string? DepositReceiptBase64 = null, string? DepositReceiptContentType = null);

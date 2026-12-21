@@ -378,14 +378,7 @@ app.MapGet("/media/resource/gallery/{id:guid}", async (Guid id, HttpContext http
     return Results.File(item.ImageData, item.ContentType ?? "image/jpeg");
 }).AllowAnonymous();
 
-app.MapGet("/media/appointment/{id:guid}/receipt", async (Guid id, HttpContext http, AppDbContext db, CancellationToken ct) =>
-{
-    var item = await db.Appointments.AsNoTracking().Where(a => a.Id == id && a.DepositReceiptData != null).Select(a => new { a.DepositReceiptData, a.DepositReceiptContentType }).FirstOrDefaultAsync(ct);
-    if (item is null) return Results.NotFound();
-    http.Response.Headers.CacheControl = "public, max-age=604800";
-    http.Response.Headers["X-Content-Type-Options"] = "nosniff";
-    return Results.File(item.DepositReceiptData!, item.DepositReceiptContentType ?? "image/jpeg");
-}).AllowAnonymous();
+app.MapAppointmentReceiptMedia();
 
 app.MapGet("/media/receipt/{id:guid}", async (Guid id, HttpContext http, AppDbContext db, CancellationToken ct) =>
 {

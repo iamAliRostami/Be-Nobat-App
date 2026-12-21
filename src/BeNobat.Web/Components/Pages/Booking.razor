@@ -210,7 +210,7 @@ else
                                 </label>
                                 <label class="booking-note">
                                     بارگذاری تصویر فیش واریز
-                                    <InputFile OnChange="OnDepositReceiptSelected" accept="image/*" class="booking-file-input" />
+                                    <InputFile OnChange="OnDepositReceiptSelected" accept="image/jpeg,image/png,image/webp" class="booking-file-input" />
                                 </label>
                                 @if (!string.IsNullOrWhiteSpace(DepositReceiptFileName))
                                 {
@@ -891,6 +891,9 @@ else
         BookingFailure.TermsChanged => "قیمت یا مدت خدمات تغییر کرده است؛ اطلاعات به‌روز را بررسی و زمان را دوباره انتخاب کنید.",
         BookingFailure.SlotUnavailable => "این زمان دیگر قابل رزرو نیست؛ لطفاً یکی از زمان‌های به‌روز را انتخاب کنید.",
         BookingFailure.CustomerOverlap => "شما در همین بازه‌ی زمانی نوبت فعال دیگری دارید؛ زمان دیگری را انتخاب کنید.",
+        BookingFailure.DepositReceiptRequired => "تصویر فیش بیعانه را الصاق کنید.",
+        BookingFailure.InvalidDepositReceipt => "تصویر فیش باید JPEG، PNG یا WebP معتبر باشد.",
+        BookingFailure.DepositReceiptTooLarge => "حجم تصویر فیش واریز نباید بیشتر از ۵ مگابایت باشد.",
         BookingFailure.ActiveLimitReached => $"حداکثر {BookingPolicy.MaxActiveAppointmentsPerCustomer} نوبت فعال می‌توانید داشته باشید؛ ابتدا یکی از نوبت‌ها را لغو کنید یا منتظر برگزاری آن‌ها بمانید.",
         _ => "ثبت نوبت انجام نشد؛ اطلاعات را بررسی و دوباره تلاش کنید.",
     };
@@ -900,13 +903,13 @@ else
     {
         var file = e.File;
         if (file == null) return;
-        if (file.Size > 5 * 1024 * 1024)
+        if (file.Size > BookingReceipt.MaxBytes)
         {
             ErrorMessage = "حجم تصویر فیش واریز نباید بیشتر از ۵ مگابایت باشد.";
             return;
         }
         using var ms = new MemoryStream();
-        await file.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024).CopyToAsync(ms);
+        await file.OpenReadStream(maxAllowedSize: BookingReceipt.MaxBytes).CopyToAsync(ms);
         DepositReceiptBase64 = Convert.ToBase64String(ms.ToArray());
         DepositReceiptContentType = file.ContentType;
         DepositReceiptFileName = file.Name;

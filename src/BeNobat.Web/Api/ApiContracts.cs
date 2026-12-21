@@ -1,4 +1,4 @@
-﻿using BeNobat.Web.Domain;
+using BeNobat.Web.Domain;
 using BeNobat.Web.Infrastructure;
 using BeNobat.Web.Security;
 using Microsoft.EntityFrameworkCore;
@@ -129,4 +129,4 @@ public sealed record PublicReviewDto(Guid Id, int Rating, string Comment, string
 public sealed record AppointmentDto(Guid Id, Guid BusinessId, string BusinessName, Guid BranchId, string BranchName, string TimeZoneId,
     IReadOnlyList<string> ServiceNames, Guid? ResourceId, string? ResourceName, DateTimeOffset StartsAt, DateTimeOffset EndsAt,
     string Status, decimal FinalPrice, string Currency, string CustomerNote, string TrackingCode, bool CanCancel, bool CanReview, Guid? ReviewId, int CancellationNoticeMinutes = 120, DateTimeOffset? CancellationDeadline = null,
-    bool DepositRequired = false, int DepositPercentage = 0, decimal DepositAmount = 0, string? DepositTrackingCode = null, DateTimeOffset? DepositPaidAt = null, bool HasDepositReceipt = false);
+    bool DepositRequired = false, int DepositPercentage = 0, decimal DepositAmount = 0, string? DepositTrackingCode = null, DateTimeOffset? DepositPaidAt = null, bool HasDepositReceipt = false, string? DepositReceiptUrl = null);
