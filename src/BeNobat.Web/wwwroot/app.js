@@ -39,19 +39,42 @@ window.beNobat = {
     const serverLanguage = ['fa','en','ar'].includes(document.documentElement.lang) ? document.documentElement.lang : 'fa';
     let preferencesInitialized = false;
     const translate = root => localizer.translate(root);
+    const transientPreferences = new Map();
+
+    function readPreference(key) {
+        if (transientPreferences.has(key)) return transientPreferences.get(key);
+        try {
+            return localStorage.getItem(key);
+        } catch {
+            return null;
+        }
+    }
+
+    function savePreference(key, value) {
+        try {
+            localStorage.setItem(key, value);
+        } catch {
+            transientPreferences.set(key, value);
+        }
+    }
 
     function setLanguage(value) {
         language = ['fa','ar','en'].includes(value) ? value : 'fa';
-        localStorage.setItem('benobat-language', language);
-        document.cookie = `benobat-language=${language}; path=/; max-age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+        savePreference('benobat-language', language);
         localizer.setLanguage(language);
         document.documentElement.lang = language;
         document.documentElement.dir = language === 'en' ? 'ltr' : 'rtl';
         translate(document.documentElement);
+        try {
+            document.cookie = `benobat-language=${language}; path=/; max-age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
+            return document.cookie.split(';').some(cookie => cookie.trim() === `benobat-language=${language}`);
+        } catch {
+            return false;
+        }
     }
     function applyTheme(value) {
         document.documentElement.dataset.theme = value;
-        localStorage.setItem('benobat-theme', value);
+        savePreference('benobat-theme', value);
     }
     function ensureTranslationObserver() {
         if (window.beNobatTranslationObserver) return;
@@ -74,12 +97,12 @@ window.beNobat = {
     // زبان را مستقل از چرخه‌ی عمر کامپوننت، همین‌جا و بعد از هر ناوبری enhanced دوباره
     // اعمال می‌کنیم.
     function applyPreferencesFromStorage() {
-        applyTheme(localStorage.getItem('benobat-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
-        const preferredLanguage = localStorage.getItem('benobat-language') || document.documentElement.lang || 'fa';
-        setLanguage(preferredLanguage);
+        applyTheme(readPreference('benobat-theme') || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+        const preferredLanguage = readPreference('benobat-language') || document.documentElement.lang || 'fa';
+        const cookieSet = setLanguage(preferredLanguage);
         // Migrate older localStorage-only preferences so server calendars and
         // validation pages render with the same locale on the next request.
-        if (!preferencesInitialized && language !== serverLanguage) {
+        if (!preferencesInitialized && cookieSet && language !== serverLanguage) {
             preferencesInitialized = true;
             window.location.reload();
         }
@@ -99,10 +122,10 @@ window.beNobat = {
         if (collapsed && !sidebarViewport.matches) {
             for (const group of document.querySelectorAll('.sidebar-group')) group.open = true;
         }
-        if (persist && !sidebarViewport.matches) localStorage.setItem('benobat-sidebar-collapsed', String(collapsed));
+        if (persist && !sidebarViewport.matches) savePreference('benobat-sidebar-collapsed', String(collapsed));
     }
     function initializeSidebar() {
-        setSidebarCollapsed(sidebarViewport.matches || localStorage.getItem('benobat-sidebar-collapsed') === 'true');
+        setSidebarCollapsed(sidebarViewport.matches || readPreference('benobat-sidebar-collapsed') === 'true');
     }
     sidebarViewport.addEventListener('change', initializeSidebar);
     document.addEventListener('click', event => {
@@ -124,7 +147,6 @@ window.beNobat = {
         }
     });
     applyPreferencesFromStorage();
-    window.Blazor?.addEventListener?.('enhancedload', applyPreferencesFromStorage);
 
     window.beNobat.preferences = {
         initialize: () => {

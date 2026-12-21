@@ -10,6 +10,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Threading.RateLimiting;
 using System.Text.Json.Serialization;
@@ -58,6 +59,9 @@ builder.Services.AddScoped<UiLocale>();
 builder.Services.AddScoped<ApiScope>();
 builder.Services.AddScoped<MobileTokenService>();
 builder.Services.AddScoped<AppointmentBookingService>();
+builder.Services.AddHttpClient("WebPush", client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddSingleton<WebPushService>();
 builder.Services.AddHttpClient("MapTiles", client =>
 {
     client.Timeout = TimeSpan.FromSeconds(5);
@@ -157,6 +161,7 @@ app.UseForwardedHeaders(forwardedHeadersOptions);
 app.UseHttpsRedirection();
 var staticContentTypeProvider = new Microsoft.AspNetCore.StaticFiles.FileExtensionContentTypeProvider();
 staticContentTypeProvider.Mappings[".apk"] = "application/vnd.android.package-archive";
+staticContentTypeProvider.Mappings[".webmanifest"] = "application/manifest+json";
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticContentTypeProvider });
 app.Use(async (http, next) =>
 {
@@ -193,6 +198,13 @@ app.Use(async (http, next) =>
 app.UseAuthentication();
 app.UseRateLimiter();
 app.UseAuthorization();
+
+app.Use(async (http, next) =>
+{
+    if (http.Request.Path.StartsWithSegments("/media"))
+        http.Response.Headers.ContentSecurityPolicy = "sandbox";
+    await next(http);
+});
 
 // [fix] UseAntiforgery() must run after UseAuthentication/UseAuthorization
 // (ASP.NET Core 8+ throws at startup if antiforgery is registered before
@@ -378,20 +390,28 @@ app.MapGet("/media/resource/gallery/{id:guid}", async (Guid id, HttpContext http
     return Results.File(item.ImageData, item.ContentType ?? "image/jpeg");
 }).AllowAnonymous();
 
-app.MapGet("/media/appointment/{id:guid}/receipt", async (Guid id, HttpContext http, AppDbContext db, CancellationToken ct) =>
+app.MapGet("/media/appointment/{id:guid}/receipt", async (Guid id, HttpContext http, AppDbContext db, ApiScope scope, CancellationToken ct) =>
 {
-    var item = await db.Appointments.AsNoTracking().Where(a => a.Id == id && a.DepositReceiptData != null).Select(a => new { a.DepositReceiptData, a.DepositReceiptContentType }).FirstOrDefaultAsync(ct);
+    var manageable = scope.Appointments();
+    var userId = scope.UserId;
+    var item = await db.Appointments.IgnoreQueryFilters().AsNoTracking()
+        .Where(a => a.Id == id && a.DeletedAt == null && a.DepositReceiptData != null &&
+            (a.CustomerId == userId || manageable.Any(allowed => allowed.Id == a.Id)))
+        .Select(a => new { a.DepositReceiptData, a.DepositReceiptContentType }).FirstOrDefaultAsync(ct);
     if (item is null) return Results.NotFound();
-    http.Response.Headers.CacheControl = "public, max-age=604800";
+    http.Response.Headers.CacheControl = "private, no-store";
     http.Response.Headers["X-Content-Type-Options"] = "nosniff";
     return Results.File(item.DepositReceiptData!, item.DepositReceiptContentType ?? "image/jpeg");
-}).AllowAnonymous();
+}).RequireAuthorization(new AuthorizeAttribute
+{
+    AuthenticationSchemes = IdentityConstants.ApplicationScheme + "," + MobileAuthentication.Scheme
+});
 
 app.MapGet("/media/receipt/{id:guid}", async (Guid id, HttpContext http, AppDbContext db, CancellationToken ct) =>
 {
     var item = await db.BusinessRequests.AsNoTracking().Where(r => r.Id == id && r.ReceiptImageData != null).Select(r => new { r.ReceiptImageData, r.ReceiptImageContentType }).FirstOrDefaultAsync(ct);
     if (item is null) return Results.NotFound();
-    http.Response.Headers.CacheControl = "public, max-age=604800";
+    http.Response.Headers.CacheControl = "private, no-store";
     http.Response.Headers["X-Content-Type-Options"] = "nosniff";
     return Results.File(item.ReceiptImageData!, item.ReceiptImageContentType ?? "image/jpeg");
 }).AllowAnonymous();
@@ -400,7 +420,7 @@ app.MapGet("/media/branch-receipt/{id:guid}", async (Guid id, HttpContext http, 
 {
     var item = await db.Branches.IgnoreQueryFilters().AsNoTracking().Where(b => b.Id == id && b.ReceiptImageData != null).Select(b => new { b.ReceiptImageData, b.ReceiptImageContentType }).FirstOrDefaultAsync(ct);
     if (item is null) return Results.NotFound();
-    http.Response.Headers.CacheControl = "public, max-age=604800";
+    http.Response.Headers.CacheControl = "private, no-store";
     http.Response.Headers["X-Content-Type-Options"] = "nosniff";
     return Results.File(item.ReceiptImageData!, item.ReceiptImageContentType ?? "image/jpeg");
 }).AllowAnonymous();
@@ -409,7 +429,7 @@ app.MapGet("/media/branch/{id:guid}/receipt", async (Guid id, HttpContext http, 
 {
     var item = await db.Branches.IgnoreQueryFilters().AsNoTracking().Where(b => b.Id == id && b.ReceiptImageData != null).Select(b => new { b.ReceiptImageData, b.ReceiptImageContentType }).FirstOrDefaultAsync(ct);
     if (item is null) return Results.NotFound();
-    http.Response.Headers.CacheControl = "public, max-age=604800";
+    http.Response.Headers.CacheControl = "private, no-store";
     http.Response.Headers["X-Content-Type-Options"] = "nosniff";
     return Results.File(item.ReceiptImageData!, item.ReceiptImageContentType ?? "image/jpeg");
 }).AllowAnonymous();
@@ -493,7 +513,7 @@ app.MapGet("/download/myket", async (AppDbContext db) =>
     var u = !string.IsNullOrWhiteSpace(s.MyketUrl) ? s.MyketUrl.Trim() : "https://myket.ir/app/com.leon.be_nobat";
     return Results.Redirect(u);
 });
-app.MapGroup("/api/v1").MapMobileAuthentication().MapPublicEndpoints().MapCustomerEndpoints().MapManagementEndpoints();
+app.MapGroup("/api/v1").MapMobileAuthentication().MapPublicEndpoints().MapCustomerEndpoints().MapManagementEndpoints().MapWebPushEndpoints();
 app.MapFallback("/api/v1/{**path}", () => ApiResults.Error("not_found", "The requested API route was not found.", 404));
 app.MapStaticAssets();
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();

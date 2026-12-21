@@ -36,11 +36,16 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
     public DbSet<AdminMessageRead> AdminMessageReads => Set<AdminMessageRead>();
     public DbSet<PasswordResetRequest> PasswordResetRequests => Set<PasswordResetRequest>();
     public DbSet<AppRelease> AppReleases => Set<AppRelease>();
+    public DbSet<WebPushSubscription> WebPushSubscriptions => Set<WebPushSubscription>();
+    public DbSet<WebPushVapidKey> WebPushVapidKeys => Set<WebPushVapidKey>();
 
     protected override void OnModelCreating(ModelBuilder builder)
     {
         base.OnModelCreating(builder);
         builder.HasDefaultSchema("benobat");
+        builder.Entity<WebPushSubscription>().HasIndex(x => x.Endpoint).IsUnique();
+        builder.Entity<WebPushSubscription>().HasIndex(x => x.UserId);
+        builder.Entity<WebPushSubscription>().HasQueryFilter(x => x.DeletedAt == null);
         builder.Entity<Business>().HasIndex(x => x.Slug).IsUnique();
         builder.Entity<Business>().Property(x => x.CancellationNoticeMinutes).HasDefaultValue(120).HasSentinel(-1);
         builder.Entity<Business>().Property(x => x.MaxAdvanceDays).HasDefaultValue(BookingPolicy.MaxAdvanceDays).HasSentinel(-1);

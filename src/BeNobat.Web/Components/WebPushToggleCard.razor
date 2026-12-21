@@ -1,0 +1,186 @@
+@inject IJSRuntime JS
+@inject UiLocale UiLocale
+
+<article class="admin-panel profile-form profile-card" aria-labelledby="profile-push-heading">
+    <header class="profile-card-head">
+        <h2 id="profile-push-heading">@T("اعلان‌های نوبت روی این دستگاه", "Appointment Push Notifications", "إشعارات المواعيد على هذا الجهاز")</h2>
+    </header>
+    <p class="profile-help">
+        @if (requiresStandalone)
+        {
+            @T("برای دریافت اعلان‌های نوبت روی آیفون (iOS 16.4+)، ابتدا سایت را از دکمه Share و گزینه Add to Home Screen به صفحه اصلی اضافه کنید و سپس از داخل اپلیکیشن نصب‌شده این گزینه را فعال کنید.",
+               "To receive push notifications on iPhone (iOS 16.4+), first add this app to your Home Screen via Share -> Add to Home Screen, then enable notifications from the installed app.",
+               "لتلقي الإشعارات على آيفون (iOS 16.4+)، أضف التطبيق أولاً إلى الشاشة الرئيسية ثم فعّل الإشعارات من داخله.")
+        }
+        else if (loading)
+        {
+            @T("در حال بررسی اعلان‌ها…", "Checking notifications…", "جارٍ التحقق من الإشعارات…")
+        }
+        else if (loadFailed)
+        {
+            @T("وضعیت اعلان‌ها دریافت نشد.", "Could not check notification status.", "تعذّر التحقق من حالة الإشعارات.")
+        }
+        else if (!supported)
+        {
+            @T("مرورگر یا دستگاه فعلی از اعلان‌های وب (Web Push) پشتیبانی نمی‌کند.",
+               "Your current browser or device does not support Web Push notifications.",
+               "المتصفح أو الجهاز الحالي لا يدعم إشعارات الويب.")
+        }
+        else if (subscribed)
+        {
+            @T("اعلان‌های وب روی این دستگاه فعال است. هنگام تأیید نوبت‌ها اعلان دریافت می‌کنید.",
+               "Push notifications are enabled on this device. You will be notified when your appointments are confirmed.",
+               "إشعارات الويب مفعّلة على هذا الجهاز. ستتلقى إشعارًا عند تأكيد مواعيدك.")
+        }
+        else
+        {
+            @T("با فعال‌سازی این گزینه، حتی وقتی برنامه بسته است اعلان تأیید نوبت‌ها را دریافت می‌کنید.",
+               "Enable notifications to receive appointment confirmations even when the app is closed.",
+               "فعّل الإشعارات لتلقي تأكيدات مواعيدك حتى عند إغلاق التطبيق.")
+        }
+    </p>
+
+    @if (!string.IsNullOrWhiteSpace(statusMessage))
+    {
+        <div class="@(isError ? "auth-error" : "success-notice")" role="status">@statusMessage</div>
+    }
+
+    @if (loadFailed)
+    {
+        <button type="button" class="action-secondary" @onclick="RefreshStateAsync">
+            @T("تلاش دوباره", "Try again", "حاول مرة أخرى")
+        </button>
+    }
+
+    @if (supported && !requiresStandalone)
+    {
+        <div class="profile-avatar-actions" style="margin-top: 10px;">
+            @if (subscribed)
+            {
+                <button type="button" class="action-danger" disabled="@busy" @onclick="Unsubscribe">
+                    @T("غیرفعال‌سازی اعلان‌ها", "Disable Notifications", "تعطيل الإشعارات")
+                </button>
+            }
+            else
+            {
+                <button type="button" class="primary-button" data-web-push-enable @ref="enableButton" disabled="@busy" @onclick="Subscribe">
+                    @T("فعال‌سازی اعلان‌های نوبت", "Enable Notifications", "تفعيل الإشعارات")
+                </button>
+            }
+        </div>
+    }
+</article>
+
+@code {
+    private sealed record PushStateDto(bool Supported, bool Subscribed, bool RequiresStandalone, bool Failed);
+    private sealed record PushActionDto(bool Ok, string? Reason);
+
+    private bool supported;
+    private bool subscribed;
+    private bool requiresStandalone;
+    private bool loading = true;
+    private bool loadFailed;
+    private bool busy;
+    private bool isError;
+    private string? statusMessage;
+    private ElementReference enableButton;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender) return;
+        await RefreshStateAsync();
+    }
+
+    private async Task RefreshStateAsync()
+    {
+        loading = true;
+        loadFailed = false;
+        try
+        {
+            var state = await JS.InvokeAsync<PushStateDto>("beNobatPwa.getPushState");
+            supported = state.Supported;
+            subscribed = state.Subscribed;
+            requiresStandalone = state.RequiresStandalone;
+            loadFailed = state.Failed;
+        }
+        catch (JSDisconnectedException)
+        {
+            loadFailed = true;
+        }
+        catch (JSException)
+        {
+            loadFailed = true;
+        }
+        finally
+        {
+            loading = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task Subscribe()
+    {
+        busy = true;
+        statusMessage = null;
+        isError = false;
+        try
+        {
+            var res = await JS.InvokeAsync<PushActionDto>("beNobatPwa.subscribePush", enableButton);
+            if (res.Ok)
+            {
+                subscribed = true;
+                statusMessage = T("اعلان‌ها با موفقیت روی این دستگاه فعال شدند.", "Notifications enabled on this device.", "تم تفعيل الإشعارات بنجاح.");
+            }
+            else
+            {
+                isError = true;
+                statusMessage = res.Reason switch
+                {
+                    "denied" => T("دسترسی اعلان در تنظیمات مرورگر مسدود شده است.", "Notification permission was denied in browser settings.", "تم رفض إذن الإشعارات."),
+                    _ => T("امکان فعال‌سازی اعلان‌ها وجود نداشت.", "Could not enable notifications.", "تعذر تفعيل الإشعارات.")
+                };
+            }
+        }
+        catch
+        {
+            isError = true;
+            statusMessage = T("خطا در فعال‌سازی اعلان‌ها.", "Failed to enable notifications.", "حدث خطأ أثناء تفعيل الإشعارات.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private async Task Unsubscribe()
+    {
+        busy = true;
+        statusMessage = null;
+        isError = false;
+        try
+        {
+            var res = await JS.InvokeAsync<PushActionDto>("beNobatPwa.unsubscribePush");
+            isError = !res.Ok;
+            if (res.Ok) subscribed = false;
+            statusMessage = res.Ok
+                ? T("اعلان‌های این دستگاه غیرفعال شدند.", "Notifications disabled on this device.", "تم تعطيل الإشعارات على هذا الجهاز.")
+                : T("خطا در غیرفعال‌سازی اعلان‌ها.", "Failed to disable notifications.", "حدث خطأ أثناء تعطيل الإشعارات.");
+        }
+        catch
+        {
+            isError = true;
+            statusMessage = T("خطا در غیرفعال‌سازی اعلان‌ها.", "Failed to disable notifications.", "حدث خطأ أثناء تعطيل الإشعارات.");
+        }
+        finally
+        {
+            busy = false;
+        }
+    }
+
+    private string T(string fa, string en, string ar) => UiLocale.Language switch
+    {
+        "en" => en,
+        "ar" => ar,
+        _ => fa
+    };
+}

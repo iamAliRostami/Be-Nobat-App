@@ -175,16 +175,17 @@
                 .Where(a => a.StartsAt >= dayStart && a.StartsAt < dayEnd)
                 .OrderBy(a => a.StartsAt)
                 .ToListAsync(token);
-            var totalAppointments = await appointments.CountAsync(token);
-            var pendingAppointments = await appointments.CountAsync(a => a.Status == AppointmentStatus.Pending, token);
+            var totals = await appointments.GroupBy(_ => 1)
+                .Select(g => new { Total = g.Count(), Pending = g.Count(a => a.Status == AppointmentStatus.Pending) })
+                .SingleOrDefaultAsync(token);
             if (IsDisposed || version != LoadVersion) return;
             Zone = zone;
             TodayDate = today;
             CanManageBusiness = canManageBusiness;
             IsPlatformAdmin = isPlatformAdmin;
             TodayAppointments = todayAppointments;
-            TotalAppointments = totalAppointments;
-            PendingAppointments = pendingAppointments;
+            TotalAppointments = totals?.Total ?? 0;
+            PendingAppointments = totals?.Pending ?? 0;
         }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         finally

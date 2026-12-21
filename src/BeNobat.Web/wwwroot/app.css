@@ -3640,3 +3640,129 @@ html[data-theme="dark"] .admin-page .pricing-preview-grid {
 html[data-theme="dark"] .admin-page .pricing-preview-grid b {
     color: #5cd2b7 !important;
 }
+
+/* ===== iOS PWA & Safe Area Polish ===== */
+html.is-ios,
+html.is-standalone {
+    -webkit-tap-highlight-color: transparent;
+}
+
+html.is-standalone body {
+    overscroll-behavior-y: contain;
+}
+
+html.is-ios body,
+html.is-standalone body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+}
+
+html.is-standalone .public-header,
+html.is-standalone .topbar {
+    padding-top: max(10px, env(safe-area-inset-top));
+}
+
+@media (max-width: 900px) {
+    html.is-ios input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+    html.is-ios select,
+    html.is-ios textarea {
+        font-size: max(16px, 1rem);
+    }
+}
+
+.ios-install-banner {
+    display: none;
+    position: fixed;
+    left: calc(12px + env(safe-area-inset-left));
+    right: calc(12px + env(safe-area-inset-right));
+    bottom: calc(12px + env(safe-area-inset-bottom));
+    z-index: 1200;
+    max-width: 440px;
+    margin: 0 auto;
+    padding: 14px 16px;
+    border-radius: 16px;
+    background: var(--surface, #ffffff);
+    color: var(--ink, #132220);
+    border: 1px solid rgba(15, 118, 110, 0.25);
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.18);
+}
+
+html[data-show-ios-install] .ios-install-banner {
+    display: block;
+}
+
+html[data-theme="dark"] .ios-install-banner {
+    background: #16211f;
+    color: #eaf2f0;
+    border-color: rgba(118, 214, 195, 0.28);
+}
+
+.ios-install-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.ios-install-title-group {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.ios-install-title-group img {
+    border-radius: 10px;
+    flex-shrink: 0;
+}
+
+.ios-install-title-group strong {
+    display: block;
+    font-size: 0.94rem;
+}
+
+.ios-install-title-group span {
+    display: block;
+    font-size: 0.78rem;
+    opacity: 0.78;
+}
+
+.ios-install-close {
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 0.7;
+    font-size: 1rem;
+    padding: 4px 6px;
+    cursor: pointer;
+}
+
+.ios-install-steps {
+    margin: 0;
+    padding-inline-start: 18px;
+    font-size: 0.84rem;
+    line-height: 1.75;
+}
+
+.ios-share-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    vertical-align: middle;
+    margin: 0 4px;
+    padding: 2px 5px;
+    border-radius: 6px;
+    background: rgba(15, 118, 110, 0.12);
+    color: #0f766e;
+}
+
+html[data-theme="dark"] .ios-share-icon {
+    background: rgba(118, 214, 195, 0.18);
+    color: #76d6c3;
+}
+
+.ios-pwa-guide-card {
+    margin-bottom: 16px;
+    border-color: rgba(15, 118, 110, 0.25);
+}

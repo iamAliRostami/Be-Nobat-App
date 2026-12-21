@@ -563,6 +563,7 @@
         // Each of the four routes supplies only its own ID; discard IDs from a prior route.
 
         BusinessId = BranchId = ProviderId = ServiceId = null;
+        Slug = null;
 
         return base.SetParametersAsync(parameters);
 
@@ -578,6 +579,8 @@
 
         Title = Subtitle = SubtitleCategory = Description = KindLabel = BookingQuery = "";
         AvatarUrl = HeaderUrl = null; Gallery = []; ActiveLightboxItem = null;
+        SocialChannels = [];
+        BranchLatitude = BranchLongitude = null;
 
         BusinessIdForBooking = null; IsBusinessPlanExpired = false; CurrentPath = "/"; PublishedReviewCount = 0; Average = 0;
         CanManageMedia = false;
@@ -610,13 +613,14 @@
             await LoadBusiness(db, parsedGuid);
             return;
         }
-        var item = await db.Businesses.AsNoTracking().FirstOrDefaultAsync(x => x.Slug == trimmed || x.Slug.ToLower() == trimmed.ToLower());
-        if (item is null)
+        var id = await db.Businesses.Where(x => x.Slug == trimmed || x.Slug.ToLower() == trimmed.ToLower())
+            .Select(x => (Guid?)x.Id).FirstOrDefaultAsync();
+        if (id is null)
         {
             NotFound = true;
             return;
         }
-        await LoadBusiness(db, item.Id);
+        await LoadBusiness(db, id.Value);
     }
 
     private async Task LoadBusiness(AppDbContext db, Guid id)
@@ -630,7 +634,8 @@
 
         Title = item.Name; SubtitleCategory = item.Category; Subtitle = item.City; Description = item.Description; KindLabel = "کسب‌وکار"; Icon = "ب"; BusinessIdForBooking = id; IsBusinessPlanExpired = item.IsPlanExpired; CurrentPath = $"/business/{id}"; if (BranchQuery is Guid branchFilter) { BookingQuery = $"&branch={branchFilter}"; }
 
-        Branches = (await db.Branches.AsNoTracking().Where(x => x.BusinessId == id && x.IsApproved).OrderBy(x => x.Name).ToListAsync()).Select(x => new LinkItem(x.Name, x.Address, $"/branch/{x.Id}")).ToList();
+        Branches = await db.Branches.Where(x => x.BusinessId == id && x.IsApproved).OrderBy(x => x.Name)
+            .Select(x => new LinkItem(x.Name, x.Address, $"/branch/{x.Id}")).ToListAsync();
 
         // فقط خدماتی که حداقل به یک شعبه متصل‌اند قابل رزروند.
 
@@ -642,7 +647,8 @@
 
         Services = services.Select(x => new LinkItem(x.Name, ServiceMetadata(x.DurationMinutes, x.Price), $"/service/{x.Id}")).ToList();
 
-        Providers = (await db.Resources.AsNoTracking().Include(x => x.Branch).Where(x => x.Branch.BusinessId == id && x.Branch.IsApproved && x.Kind == "staff").OrderBy(x => x.Name).ToListAsync()).Select(x => new LinkItem(x.Name, x.Branch.Name, $"/provider/{x.Id}")).ToList();
+        Providers = await db.Resources.Where(x => x.Branch.BusinessId == id && x.Branch.IsApproved && x.Kind == "staff")
+            .OrderBy(x => x.Name).Select(x => new LinkItem(x.Name, x.Branch.Name, $"/provider/{x.Id}")).ToListAsync();
 
         AvatarUrl = item.AvatarData != null ? $"/media/business/{id}/avatar" : null;
         HeaderUrl = item.HeaderData != null ? $"/media/business/{id}/header" : null;
@@ -675,7 +681,8 @@
 
         Services = (await db.BranchServices.AsNoTracking().Include(x => x.Service).Where(x => x.BranchId == id).OrderBy(x => x.Service.SortOrder).ThenBy(x => x.Service.Name).ToListAsync()).Select(x => new LinkItem(x.Service.Name, ServiceMetadata(x.Service.DurationMinutes, x.Price ?? x.Service.Price), $"/service/{x.ServiceId}")).ToList();
 
-        Providers = (await db.Resources.AsNoTracking().Where(x => x.BranchId == id && x.Kind == "staff").OrderBy(x => x.Name).ToListAsync()).Select(x => new LinkItem(x.Name, item.Name, $"/provider/{x.Id}")).ToList();
+        Providers = await db.Resources.Where(x => x.BranchId == id && x.Kind == "staff").OrderBy(x => x.Name)
+            .Select(x => new LinkItem(x.Name, item.Name, $"/provider/{x.Id}")).ToListAsync();
 
         AvatarUrl = item.AvatarData != null ? $"/media/branch/{id}/avatar" : (item.Business.AvatarData != null ? $"/media/business/{item.BusinessId}/avatar" : null);
         HeaderUrl = item.HeaderData != null ? $"/media/branch/{id}/header" : (item.Business.HeaderData != null ? $"/media/business/{item.BusinessId}/header" : null);
@@ -732,9 +739,11 @@
 
         ParentLinks.Add(new(item.Business.Name, "کسب‌وکار", $"/business/{item.BusinessId}"));
 
-        Branches = (await db.BranchServices.AsNoTracking().Include(x => x.Branch).Where(x => x.ServiceId == id).OrderBy(x => x.Branch.Name).ToListAsync()).Select(x => new LinkItem(x.Branch.Name, x.Branch.Address, $"/branch/{x.BranchId}")).ToList();
+        Branches = await db.BranchServices.Where(x => x.ServiceId == id).OrderBy(x => x.Branch.Name)
+            .Select(x => new LinkItem(x.Branch.Name, x.Branch.Address, $"/branch/{x.BranchId}")).ToListAsync();
 
-        Providers = (await db.ServiceResources.AsNoTracking().Include(x => x.Resource).ThenInclude(x => x.Branch).Where(x => x.ServiceId == id && x.Resource.Kind == "staff").OrderBy(x => x.Resource.Name).ToListAsync()).Select(x => new LinkItem(x.Resource.Name, x.Resource.Branch.Name, $"/provider/{x.ResourceId}")).ToList();
+        Providers = await db.ServiceResources.Where(x => x.ServiceId == id && x.Resource.Kind == "staff")
+            .OrderBy(x => x.Resource.Name).Select(x => new LinkItem(x.Resource.Name, x.Resource.Branch.Name, $"/provider/{x.ResourceId}")).ToListAsync();
         SocialChannels = SocialHelper.GetConfiguredChannels(item.Business);
 
         Reviews = await LoadReviews(db, q => q.Where(x => x.Appointment != null && (x.Appointment.ServiceId == id || x.Appointment.Services.Any(s => s.ServiceId == id))));

@@ -27,7 +27,11 @@
                 }
                 resolve(window.L);
             };
-            script.onerror = () => reject(new Error('Failed to load Leaflet'));
+            script.onerror = () => {
+                script.remove();
+                leafletLoading = null;
+                reject(new Error('Failed to load Leaflet'));
+            };
             document.body.appendChild(script);
         });
 
@@ -40,6 +44,47 @@
             html: '<div style="font-size:32px;line-height:32px;text-align:center;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.35));cursor:pointer;user-select:none;">📍</div>',
             iconSize: [36, 36],
             iconAnchor: [18, 34]
+        });
+    }
+
+    const activeMaps = new Map();
+    const mapCleanup = new MutationObserver(() => {
+        for (const element of activeMaps.keys()) {
+            if (!element.isConnected) removeMap(element);
+        }
+    });
+
+    function removeMap(element) {
+        const active = activeMaps.get(element);
+        if (!active) return;
+        activeMaps.delete(element);
+        active.resizeObserver.disconnect();
+        active.map.remove();
+        if (!activeMaps.size) mapCleanup.disconnect();
+    }
+
+    function trackMap(element, map) {
+        const resizeObserver = new ResizeObserver(() => map.invalidateSize({ pan: false }));
+        resizeObserver.observe(element);
+        if (!activeMaps.size) mapCleanup.observe(document.body, { childList: true, subtree: true });
+        activeMaps.set(element, { map, resizeObserver });
+    }
+
+    function escapeHtml(value) {
+        const node = document.createElement('span');
+        node.textContent = value ?? '';
+        return node.innerHTML;
+    }
+
+    function copyOnClick(container, selector, text, label, copiedLabel) {
+        const button = container.querySelector(selector);
+        if (!button) return;
+        button.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(text);
+                button.textContent = copiedLabel;
+                setTimeout(() => { button.textContent = label; }, 2000);
+            } catch { }
         });
     }
 
@@ -67,147 +112,107 @@
     }
 
     window.beNobatMap = {
-        maps: {},
-
-        initPicker: function (elOrId, initialLat, initialLng, dotnetHelper, callbackMethod) {
+        initPicker: async function (elOrId, initialLat, initialLng, dotnetHelper, callbackMethod) {
             const el = (typeof elOrId === 'string') ? document.getElementById(elOrId) : elOrId;
             if (!el) return;
 
-            ensureLeaflet().then(L => {
-                const mapKey = el.id || ('map_' + Math.random().toString(36).substr(2, 9));
-                if (!el.id) el.id = mapKey;
+            const L = await ensureLeaflet();
+            if (!el.isConnected) return;
+            removeMap(el);
 
-                if (window.beNobatMap.maps[el.id]) {
-                    try { window.beNobatMap.maps[el.id].remove(); } catch (e) { }
-                    delete window.beNobatMap.maps[el.id];
-                }
+            const hasInitial = Number.isFinite(initialLat) && Number.isFinite(initialLng);
+            const defaultLat = hasInitial ? initialLat : 32.6546;
+            const defaultLng = hasInitial ? initialLng : 51.6680;
 
-                const defaultLat = (typeof initialLat === 'number' && !isNaN(initialLat) && initialLat !== 0) ? initialLat : 32.6546;
-                const defaultLng = (typeof initialLng === 'number' && !isNaN(initialLng) && initialLng !== 0) ? initialLng : 51.6680;
-                const hasInitial = (typeof initialLat === 'number' && typeof initialLng === 'number' && initialLat !== 0 && initialLng !== 0);
-
-                const map = L.map(el, {
-                    center: [defaultLat, defaultLng],
-                    zoom: hasInitial ? 15 : 12,
-                    zoomControl: true
-                });
-
-                addTileLayer(map, L);
-
-                const pinIcon = createPinIcon(L);
-                let marker = null;
-
-                function updateMarker(lat, lng, notify) {
-                    if (!marker) {
-                        marker = L.marker([lat, lng], { icon: pinIcon, draggable: true }).addTo(map);
-                        marker.on('dragend', function (e) {
-                            const pos = e.target.getLatLng();
-                            updateMarker(pos.lat, pos.lng, true);
-                        });
-                    } else {
-                        marker.setLatLng([lat, lng]);
-                    }
-
-                    if (notify && dotnetHelper && callbackMethod) {
-                        dotnetHelper.invokeMethodAsync(callbackMethod, Number(lat.toFixed(6)), Number(lng.toFixed(6)));
-                    }
-                }
-
-                if (hasInitial) {
-                    updateMarker(defaultLat, defaultLng, false);
-                }
-
-                map.on('click', function (e) {
-                    updateMarker(e.latlng.lat, e.latlng.lng, true);
-                });
-
-                // Add "My Location" button control
-                const locControl = L.control({ position: 'topright' });
-                locControl.onAdd = function () {
-                    const btn = L.DomUtil.create('button', 'leaflet-bar leaflet-control leaflet-control-custom');
-                    btn.innerHTML = '📍 موقعیت من';
-                    btn.style.backgroundColor = '#ffffff';
-                    btn.style.border = '1.5px solid #00796b';
-                    btn.style.color = '#00796b';
-                    btn.style.padding = '6px 12px';
-                    btn.style.cursor = 'pointer';
-                    btn.style.borderRadius = '6px';
-                    btn.style.fontSize = '12px';
-                    btn.style.fontWeight = 'bold';
-                    btn.style.boxShadow = '0 2px 6px rgba(0,0,0,0.2)';
-                    btn.onclick = function (e) {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        if (navigator.geolocation) {
-                            btn.innerText = 'در حال دریافت...';
-                            navigator.geolocation.getCurrentPosition(
-                                function (pos) {
-                                    btn.innerHTML = '📍 موقعیت من';
-                                    const lat = pos.coords.latitude;
-                                    const lng = pos.coords.longitude;
-                                    map.setView([lat, lng], 16);
-                                    updateMarker(lat, lng, true);
-                                },
-                                function () {
-                                    btn.innerHTML = '📍 خطا در GPS';
-                                    setTimeout(() => { btn.innerHTML = '📍 موقعیت من'; }, 2000);
-                                },
-                                { enableHighAccuracy: true, timeout: 10000 }
-                            );
-                        }
-                    };
-                    return btn;
-                };
-                locControl.addTo(map);
-
-                window.beNobatMap.maps[el.id] = map;
-
-                [50, 150, 300, 600, 1200].forEach(delay => {
-                    setTimeout(() => {
-                        if (window.beNobatMap.maps[el.id]) {
-                            window.beNobatMap.maps[el.id].invalidateSize();
-                        }
-                    }, delay);
-                });
+            const map = L.map(el, {
+                center: [defaultLat, defaultLng],
+                zoom: hasInitial ? 15 : 12,
+                zoomControl: true
             });
+
+            addTileLayer(map, L);
+
+            const pinIcon = createPinIcon(L);
+            let marker = null;
+
+            function updateMarker(lat, lng, notify) {
+                if (!marker) {
+                    marker = L.marker([lat, lng], { icon: pinIcon, draggable: true }).addTo(map);
+                    marker.on('dragend', function (e) {
+                        const pos = e.target.getLatLng();
+                        updateMarker(pos.lat, pos.lng, true);
+                    });
+                } else {
+                    marker.setLatLng([lat, lng]);
+                }
+
+                if (notify && dotnetHelper && callbackMethod) {
+                    dotnetHelper.invokeMethodAsync(callbackMethod, Number(lat.toFixed(6)), Number(lng.toFixed(6))).catch(() => {});
+                }
+            }
+
+            if (hasInitial) {
+                updateMarker(defaultLat, defaultLng, false);
+            }
+
+            map.on('click', function (e) {
+                updateMarker(e.latlng.lat, e.latlng.lng, true);
+            });
+
+            // Add "My Location" button control
+            const locControl = L.control({ position: 'topright' });
+            locControl.onAdd = function () {
+                const btn = L.DomUtil.create('button', 'leaflet-bar leaflet-control leaflet-control-custom');
+                btn.type = 'button';
+                btn.innerHTML = '📍 موقعیت من';
+                btn.style.backgroundColor = '#ffffff';
+                btn.style.border = '1.5px solid #00796b';
+                btn.style.color = '#00796b';
+                btn.style.padding = '6px 12px';
+                btn.style.cursor = 'pointer';
+                btn.style.borderRadius = '6px';
+                btn.style.fontSize = '12px';
+                btn.style.fontWeight = 'bold';
+                btn.style.boxShadow = '0 2px 6px rgba(0,0,0,0.2)';
+                btn.onclick = function (e) {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    if (navigator.geolocation) {
+                        btn.innerText = 'در حال دریافت...';
+                        navigator.geolocation.getCurrentPosition(
+                            function (pos) {
+                                if (!el.isConnected || activeMaps.get(el)?.map !== map) return;
+                                btn.innerHTML = '📍 موقعیت من';
+                                const lat = pos.coords.latitude;
+                                const lng = pos.coords.longitude;
+                                map.setView([lat, lng], 16);
+                                updateMarker(lat, lng, true);
+                            },
+                            function () {
+                                btn.innerHTML = '📍 خطا در GPS';
+                                setTimeout(() => { btn.innerHTML = '📍 موقعیت من'; }, 2000);
+                            },
+                            { enableHighAccuracy: true, timeout: 10000 }
+                        );
+                    }
+                };
+                return btn;
+            };
+            locControl.addTo(map);
+
+            trackMap(el, map);
         },
 
-        initViewer: function (containerId, lat, lng, title, address) {
-            const el = document.getElementById(containerId);
-            if (!el) return;
-
-            ensureLeaflet().then(L => {
-                if (window.beNobatMap.maps[containerId]) {
-                    try { window.beNobatMap.maps[containerId].remove(); } catch (e) { }
-                    delete window.beNobatMap.maps[containerId];
-                }
-
-                const defaultLat = (typeof lat === 'number' && !isNaN(lat) && lat !== 0) ? lat : 32.6546;
-                const defaultLng = (typeof lng === 'number' && !isNaN(lng) && lng !== 0) ? lng : 51.6680;
-
-                const map = L.map(containerId, {
-                    center: [defaultLat, defaultLng],
-                    zoom: 15,
-                    zoomControl: true
-                });
-
-                addTileLayer(map, L);
-
-                const pinIcon = createPinIcon(L);
-                const marker = L.marker([defaultLat, defaultLng], { icon: pinIcon }).addTo(map);
-                if (title || address) {
-                    marker.bindPopup(`<b>${title || ''}</b><br/><small>${address || ''}</small>`).openPopup();
-                }
-
-                window.beNobatMap.maps[containerId] = map;
-                [50, 150, 300, 600, 1200].forEach(delay => {
-                    setTimeout(() => {
-                        if (window.beNobatMap.maps[containerId]) {
-                            window.beNobatMap.maps[containerId].invalidateSize();
-                        }
-                    }, delay);
-                });
-            });
+        initViewer: async function (el, lat, lng, title, address) {
+            const L = await ensureLeaflet();
+            if (!el.isConnected) return;
+            const map = L.map(el, { center: [lat, lng], zoom: 15, zoomControl: true });
+            addTileLayer(map, L);
+            const marker = L.marker([lat, lng], { icon: createPinIcon(L) }).addTo(map);
+            if (title || address) {
+                marker.bindPopup(`<b data-i18n-skip>${escapeHtml(title)}</b><br/><small data-i18n-skip>${escapeHtml(address)}</small>`).openPopup();
+            }
+            trackMap(el, map);
         },
 
         openNavigationModal: function (lat, lng, title, address) {
@@ -221,13 +226,14 @@
             const closeText = isEn ? 'Close' : isAr ? 'إغلاق' : 'بستن';
             const copyCoordText = isEn ? 'Copy Coordinates' : isAr ? 'نسخ الإحداثيات' : 'کپی مختصات';
             const copyAddrText = isEn ? 'Copy Address' : isAr ? 'نسخ العنوان' : 'کپی نشانی';
+            const hasCoordinates = Number.isFinite(lat) && Number.isFinite(lng);
             const copiedText = isEn ? 'Copied!' : isAr ? 'تم النسخ!' : 'کپی شد!';
 
-            const neshanUrl = (lat && lng) ? `https://neshan.org/maps/@${lat},${lng},16z` : `https://neshan.org/maps/search/${encodeURIComponent(address || '')}`;
-            const baladUrl = (lat && lng) ? `https://balad.ir/location?latitude=${lat}&longitude=${lng}` : `https://balad.ir/search?query=${encodeURIComponent(address || '')}`;
-            const googleUrl = (lat && lng) ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address || '')}`;
-            const wazeUrl = (lat && lng) ? `https://waze.com/ul?ll=${lat},${lng}&navigate=yes` : `https://waze.com/ul?q=${encodeURIComponent(address || '')}&navigate=yes`;
-            const osmUrl = (lat && lng) ? `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}` : `https://www.openstreetmap.org/search?query=${encodeURIComponent(address || '')}`;
+            const neshanUrl = hasCoordinates ? `https://neshan.org/maps/@${lat},${lng},16z` : `https://neshan.org/maps/search/${encodeURIComponent(address || '')}`;
+            const baladUrl = hasCoordinates ? `https://balad.ir/location?latitude=${lat}&longitude=${lng}` : `https://balad.ir/search?query=${encodeURIComponent(address || '')}`;
+            const googleUrl = hasCoordinates ? `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}` : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address || '')}`;
+            const wazeUrl = hasCoordinates ? `https://waze.com/ul?ll=${lat},${lng}&navigate=yes` : `https://waze.com/ul?q=${encodeURIComponent(address || '')}&navigate=yes`;
+            const osmUrl = hasCoordinates ? `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}` : `https://www.openstreetmap.org/search?query=${encodeURIComponent(address || '')}`;
 
             const modalHtml = `
             <div id="benobat-nav-modal" class="modal-backdrop" style="position:fixed;inset:0;background:rgba(0,0,0,0.6);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px;">
@@ -237,8 +243,8 @@
                         <button type="button" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-muted,#777);" onclick="document.getElementById('benobat-nav-modal').remove()">×</button>
                     </div>
 
-                    ${title ? `<div style="font-weight:bold;margin-bottom:4px;color:var(--primary,#00796b);">${title}</div>` : ''}
-                    ${address ? `<p style="font-size:13px;color:var(--text-secondary,#555);margin-bottom:16px;line-height:1.5;">📍 ${address}</p>` : ''}
+                    ${title ? `<div data-i18n-skip style="font-weight:bold;margin-bottom:4px;color:var(--primary,#00796b);">${escapeHtml(title)}</div>` : ''}
+                    ${address ? `<p data-i18n-skip style="font-size:13px;color:var(--text-secondary,#555);margin-bottom:16px;line-height:1.5;">📍 ${escapeHtml(address)}</p>` : ''}
 
                     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px;">
                         <a href="${neshanUrl}" target="_blank" rel="noopener noreferrer" style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:rgba(0,121,107,0.08);color:#00796b;border-radius:8px;text-decoration:none;font-weight:600;font-size:13px;border:1px solid rgba(0,121,107,0.2);justify-content:center;">
@@ -260,13 +266,13 @@
                     </a>
 
                     <div style="display:flex;gap:8px;">
-                        ${(lat && lng) ? `
-                        <button type="button" id="btn-copy-coords" style="flex:1;padding:8px;background:none;border:1px solid var(--border,#ccc);border-radius:6px;font-size:12px;cursor:pointer;" onclick="navigator.clipboard.writeText('${lat},${lng}').then(() => { this.innerText = '${copiedText}'; setTimeout(() => this.innerText = '${copyCoordText}', 2000); })">
+                        ${hasCoordinates ? `
+                        <button type="button" id="btn-copy-coords" style="flex:1;padding:8px;background:none;border:1px solid var(--border,#ccc);border-radius:6px;font-size:12px;cursor:pointer;">
                             📋 ${copyCoordText}
                         </button>
                         ` : ''}
                         ${address ? `
-                        <button type="button" id="btn-copy-addr" style="flex:1;padding:8px;background:none;border:1px solid var(--border,#ccc);border-radius:6px;font-size:12px;cursor:pointer;" onclick="navigator.clipboard.writeText('${address.replace(/'/g, "\\'")}').then(() => { this.innerText = '${copiedText}'; setTimeout(() => this.innerText = '${copyAddrText}', 2000); })">
+                        <button type="button" id="btn-copy-addr" style="flex:1;padding:8px;background:none;border:1px solid var(--border,#ccc);border-radius:6px;font-size:12px;cursor:pointer;">
                             📋 ${copyAddrText}
                         </button>
                         ` : ''}
@@ -275,10 +281,13 @@
             </div>`;
 
             document.body.insertAdjacentHTML('beforeend', modalHtml);
-            document.getElementById('benobat-nav-modal').onclick = function () { this.remove(); };
+            const modal = document.getElementById('benobat-nav-modal');
+            modal.onclick = () => modal.remove();
+            copyOnClick(modal, '#btn-copy-coords', [lat, lng].join(','), copyCoordText, copiedText);
+            copyOnClick(modal, '#btn-copy-addr', address, copyAddrText, copiedText);
         },
 
-        showMapModal: function (lat, lng, title, address) {
+        showMapModal: async function (lat, lng, title, address) {
             let existingModal = document.getElementById('benobat-map-preview-modal');
             if (existingModal) existingModal.remove();
 
@@ -294,20 +303,30 @@
                         <h3 style="margin:0;font-size:16px;font-weight:bold;color:var(--text-primary,#1a1a1a);">📍 ${modalTitle}</h3>
                         <button type="button" style="background:none;border:none;font-size:20px;cursor:pointer;color:var(--text-muted,#777);" onclick="document.getElementById('benobat-map-preview-modal').remove()">×</button>
                     </div>
-                    ${title ? `<div style="font-weight:bold;margin-bottom:4px;color:var(--primary,#00796b);">${title}</div>` : ''}
-                    ${address ? `<p style="font-size:13px;color:var(--text-secondary,#555);margin-bottom:10px;">${address}</p>` : ''}
+                    ${title ? `<div data-i18n-skip style="font-weight:bold;margin-bottom:4px;color:var(--primary,#00796b);">${escapeHtml(title)}</div>` : ''}
+                    ${address ? `<p data-i18n-skip style="font-size:13px;color:var(--text-secondary,#555);margin-bottom:10px;">${escapeHtml(address)}</p>` : ''}
                     <div id="modal-map-container" style="height:320px;width:100%;border-radius:10px;margin-bottom:12px;background:#e2e8f0;position:relative;"></div>
                     <div style="display:flex;justify-content:flex-end;gap:8px;">
                         <button type="button" class="action-secondary" style="padding:8px 16px;border-radius:8px;cursor:pointer;" onclick="document.getElementById('benobat-map-preview-modal').remove()">بستن</button>
-                        <button type="button" class="primary-button" style="padding:8px 16px;border-radius:8px;cursor:pointer;background:var(--primary,#00796b);color:#fff;" onclick="window.beNobatMap.openNavigationModal(${lat}, ${lng}, '${(title || '').replace(/'/g, "\\'")}', '${(address || '').replace(/'/g, "\\'")}'); document.getElementById('benobat-map-preview-modal').remove();">🧭 ${navBtnText}</button>
+                        <button type="button" class="primary-button" id="btn-open-navigation" style="padding:8px 16px;border-radius:8px;cursor:pointer;background:var(--primary,#00796b);color:#fff;">🧭 ${navBtnText}</button>
                     </div>
                 </div>
             </div>`;
 
             document.body.insertAdjacentHTML('beforeend', modalHtml);
-            document.getElementById('benobat-map-preview-modal').onclick = function () { this.remove(); };
+            const modal = document.getElementById('benobat-map-preview-modal');
+            modal.onclick = () => modal.remove();
+            modal.querySelector('#btn-open-navigation').onclick = () => {
+                modal.remove();
+                window.beNobatMap.openNavigationModal(lat, lng, title, address);
+            };
 
-            window.beNobatMap.initViewer('modal-map-container', lat, lng, title, address);
+            const map = modal.querySelector('#modal-map-container');
+            try {
+                await window.beNobatMap.initViewer(map, lat, lng, title, address);
+            } catch {
+                map.textContent = isEn ? 'Could not load the map.' : isAr ? 'تعذّر تحميل الخريطة.' : 'نقشه بارگیری نشد.';
+            }
         }
     };
 })();

@@ -100,16 +100,17 @@ public static class DbSeeder
         var existingSlugs = (await db.ServiceCatalogItems.IgnoreQueryFilters()
             .Select(x => x.Slug).ToListAsync(cancellationToken)).ToHashSet(StringComparer.Ordinal);
         db.ServiceCatalogItems.AddRange(catalog.Where(item => !existingSlugs.Contains(item.Slug)));
-
-        var branchesWithoutInvite = await db.Branches.IgnoreQueryFilters().Where(b => b.InviteCode == null).ToListAsync(cancellationToken);
-        if (branchesWithoutInvite.Count > 0)
-        {
-            foreach (var b in branchesWithoutInvite)
-            {
-                b.InviteCode = BranchInviteCode.Generate();
-            }
-        }
         await db.SaveChangesAsync(cancellationToken);
+
+        var branchesWithoutInvite = db.Branches.IgnoreQueryFilters().Where(b => b.InviteCode == null);
+        var branchIds = await branchesWithoutInvite.Select(b => b.Id).ToListAsync(cancellationToken);
+        foreach (var branchId in branchIds)
+        {
+            // The branch may have been removed or assigned a code since IDs were read.
+            var code = BranchInviteCode.Generate();
+            await branchesWithoutInvite.Where(b => b.Id == branchId)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(b => b.InviteCode, code), cancellationToken);
+        }
 
     }
 

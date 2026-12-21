@@ -53,7 +53,7 @@ public sealed record BookingAvailability
 }
 
 /// <summary>The authoritative booking rules used by both the interactive web flow and the mobile API.</summary>
-public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> dbFactory)
+public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> dbFactory, WebPushService? webPush = null)
 {
     public async Task<BookingAvailability> GetAvailabilityAsync(Guid businessId, Guid branchId,
         IReadOnlyCollection<Guid> serviceIds, Guid? resourceId, DateOnly date, CancellationToken cancellationToken = default)
@@ -166,6 +166,7 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
         {
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            NotifyConfirmation(appointment);
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation })
         {
@@ -173,6 +174,16 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
             return Failed(BookingFailure.SlotUnavailable);
         }
         return new AppointmentBookingResult(appointment, resource, null);
+    }
+
+    private void NotifyConfirmation(Appointment appointment)
+    {
+        if (webPush is null || appointment.Status != AppointmentStatus.Confirmed) return;
+        _ = webPush.SendToUserAsync(
+            appointment.CustomerId.ToString(),
+            "نوبت شما تأیید شد",
+            "جزئیات را در بخش نوبت‌های من ببینید.",
+            tag: $"appt-confirm-{appointment.Id}");
     }
 
     private static async Task LockAsync(AppDbContext db, Guid id, bool customer, CancellationToken cancellationToken)
@@ -356,6 +367,7 @@ public sealed class AppointmentBookingService(IDbContextFactory<AppDbContext> db
         {
             await db.SaveChangesAsync(cancellationToken);
             await transaction.CommitAsync(cancellationToken);
+            NotifyConfirmation(appointment);
         }
         catch (DbUpdateException exception) when (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ExclusionViolation })
         {

@@ -1,0 +1,41 @@
+@inject UiLocale UiLocale
+
+    <aside class="ios-install-banner" role="region" aria-label="@T("نصب نسخه iOS به‌نوبت", "Install Be-Nobat on iOS", "تثبيت به‌نوبت على iOS")">
+        <div class="ios-install-header">
+            <div class="ios-install-title-group">
+                <img src="/icons/icon-192.png" alt="به‌نوبت" width="40" height="40" />
+                <div>
+                    <strong>@T("نصب اپلیکیشن به‌نوبت روی آیفون", "Install Be-Nobat on iPhone", "تثبيت تطبيق به‌نوبت على آيفون")</strong>
+                    <span>@T("بدون نیاز به اپ‌استور؛ سریع و تمام‌صفحه", "Fast, full-screen web app — no App Store needed", "سريع وبملء الشاشة بدون متجر التطبيقات")</span>
+                </div>
+            </div>
+            <button type="button" class="ios-install-close" data-ios-install-dismiss aria-label="@T("بستن", "Close", "إغلاق")">✕</button>
+        </div>
+        <ol class="ios-install-steps">
+            <li>
+                @T("در مرورگر Safari دکمه اشتراک‌گذاری", "In Safari, tap the Share button", "في متصفح Safari اضغط على زر المشاركة")
+                <span class="ios-share-icon" aria-hidden="true">
+                    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3v12" />
+                        <path d="m8 7 4-4 4 4" />
+                        <path d="M4 14v5a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5" />
+                    </svg>
+                </span>
+                @T("را بزنید.", ".", ".")
+            </li>
+            <li>
+                @T("گزینه", "Select", "اختر")
+                <strong>«Add to Home Screen»</strong>
+                @T("(افزودن به صفحه اصلی) را انتخاب کنید.", "and tap Add.", "ثم اضغط إضافة.")
+            </li>
+        </ol>
+    </aside>
+
+@code {
+    private string T(string fa, string en, string ar) => UiLocale.Language switch
+    {
+        "en" => en,
+        "ar" => ar,
+        _ => fa
+    };
+}

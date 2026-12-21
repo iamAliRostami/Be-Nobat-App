@@ -4,6 +4,9 @@ using BeNobat.Web.Infrastructure;
 using BeNobat.Web.Security;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Xunit;
 
 namespace BeNobat.Web.Tests;
@@ -11,6 +14,28 @@ namespace BeNobat.Web.Tests;
 /// <summary>Run against a disposable PostgreSQL database via BENOBAT_TEST_DB after normal schema initialization.</summary>
 public sealed class BookingServiceIntegrationTests
 {
+    [Theory]
+    [InlineData(false, AppointmentStatus.Confirmed)]
+    [InlineData(true, AppointmentStatus.Pending)]
+    public async Task Booking_returns_the_saved_status_when_web_push_is_enabled(bool requiresApproval, AppointmentStatus expected)
+    {
+        await using var fixture = await Fixture.CreateAsync();
+        await using var db = fixture.Factory.CreateDbContext();
+        var ct = TestContext.Current.CancellationToken;
+        await db.Businesses.Where(x => x.Id == fixture.Business.Id).ExecuteUpdateAsync(
+            setters => setters.SetProperty(x => x.RequiresApproval, requiresApproval), ct);
+        await using var services = new ServiceCollection().AddHttpClient().BuildServiceProvider();
+        var push = new WebPushService(fixture.Factory, services.GetRequiredService<IHttpClientFactory>(),
+            new ConfigurationBuilder().Build(), NullLogger<WebPushService>.Instance);
+        var booking = new AppointmentBookingService(fixture.Factory, push);
+
+        var result = await booking.BookAsync(fixture.Customers[0].Id, fixture.Request(fixture.Start), ct);
+
+        Assert.True(result.Success);
+        Assert.Equal(expected, result.Appointment!.Status);
+        Assert.Equal(1, await fixture.CountAsync());
+    }
+
     [Fact]
     public async Task Customer_action_authorization_checks_current_security_stamp_and_lockout()
     {

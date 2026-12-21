@@ -2,27 +2,52 @@
 <html lang="@UiLocale.Language" dir="@UiLocale.Direction">
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <base href="/" />
+    <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="icon" type="image/x-icon" href="/favicon.ico" />
     <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
     <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
     <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+    <meta name="apple-mobile-web-app-title" content="به‌نوبت" />
+    <meta name="format-detection" content="telephone=no" />
     <meta name="theme-color" content="#F5F8F7" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0E1514" media="(prefers-color-scheme: dark)" />
     <link rel="preload" href="fonts/vazirmatn/vazirmatn-arabic.woff2" as="font" type="font/woff2" crossorigin />
-    <link rel="stylesheet" href="app.css?v=20261122-pwd-toggle" />
-    <link rel="stylesheet" href="lib/leaflet/leaflet.css" />
+    <link rel="stylesheet" href="app.css?v=20261220-web-review" />
     <HeadOutlet />
-    <script>if(typeof navigator!=='undefined'&&/android/i.test(navigator.userAgent)){document.documentElement.classList.add('is-android');}</script>
+    <script>
+        (function () {
+            var root = document.documentElement;
+            if (typeof navigator !== 'undefined') {
+                if (/android/i.test(navigator.userAgent)) root.classList.add('is-android');
+                var isIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+                if (isIos) root.classList.add('is-ios');
+            }
+            var isStandalone = (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || window.navigator.standalone === true;
+            if (isStandalone) root.classList.add('is-standalone');
+        })();
+    </script>
 </head>
 <body>
     <Routes />
-    <script src="_framework/blazor.web.js"></script>
-    <script src="i18n/catalog.js?v=20261007-complete"></script>
-    <script src="i18n/localizer.js?v=20261007-complete"></script>
-    <script src="app.js?v=20261122-pwd-toggle"></script>
-    <script src="lib/leaflet/leaflet.js"></script>
-    <script src="mapHelper.js?v=20261110"></script>
+    <script defer src="_framework/blazor.web.js" autostart="false"></script>
+    <script defer src="i18n/catalog.js?v=20261007-complete"></script>
+    <script defer src="i18n/localizer.js?v=20261007-complete"></script>
+    <script defer src="app.js?v=20261220-web-review2"></script>
+    <script defer src="pwa.js?v=3"></script>
+    <script defer src="mapHelper.js?v=2"></script>
+    <script>
+        document.addEventListener('DOMContentLoaded', async () => {
+            await Blazor.start();
+            Blazor.addEventListener('enhancedload', () => {
+                window.beNobat.preferences.initialize();
+                window.beNobatPwa.updateDeviceAttributes();
+            });
+        }, { once: true });
+    </script>
 </body>
 </html>

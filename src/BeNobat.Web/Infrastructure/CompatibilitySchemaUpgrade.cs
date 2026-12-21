@@ -386,5 +386,27 @@ public static class CompatibilitySchemaUpgrade
             DO $$ BEGIN
                 ALTER TABLE benobat."Branches" ADD CONSTRAINT "CK_Branch_MaxAdvanceDays" CHECK ("MaxAdvanceDays" BETWEEN 1 AND 365);
             EXCEPTION WHEN duplicate_object THEN NULL; END $$;
+
+            CREATE TABLE IF NOT EXISTS benobat."WebPushSubscriptions" (
+                "Id" uuid PRIMARY KEY,
+                "CreatedAt" timestamptz NOT NULL,
+                "UpdatedAt" timestamptz NOT NULL,
+                "DeletedAt" timestamptz NULL,
+                "UserId" text NOT NULL,
+                "Endpoint" text NOT NULL,
+                "P256dh" text NOT NULL,
+                "Auth" text NOT NULL,
+                "UserAgent" text NULL,
+                "LastSuccessUtc" timestamptz NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_WebPushSubscriptions_Endpoint" ON benobat."WebPushSubscriptions" ("Endpoint");
+            CREATE INDEX IF NOT EXISTS "IX_WebPushSubscriptions_UserId" ON benobat."WebPushSubscriptions" ("UserId");
+
+            CREATE TABLE IF NOT EXISTS benobat."WebPushVapidKeys" (
+                "Id" integer PRIMARY KEY,
+                "PublicKey" text NOT NULL,
+                "PrivateKey" text NOT NULL,
+                "CreatedAtUtc" timestamptz NOT NULL
+            );
             """, cancellationToken);
 }

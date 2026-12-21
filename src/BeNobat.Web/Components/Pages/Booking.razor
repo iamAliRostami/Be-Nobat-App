@@ -330,6 +330,7 @@ else
     private string? DepositReceiptBase64;
     private string? DepositReceiptContentType;
     private string? DepositReceiptFileName;
+    private int DepositUploadVersion;
 
     private decimal EffectiveDepositPercentage => SelectedBranch?.DepositPercentage ?? Business?.DepositPercentage ?? 0m;
     private bool IsDepositRequired => EffectiveDepositPercentage > 0;
@@ -398,6 +399,7 @@ else
         SelectedServiceIds = []; EligibleResources = []; ProviderChoice = ""; HasPendingProviderQuery = true;
         Slots = []; SlotsByResource = new(); FlexibleByResource = new(); ErrorMessage = null; TermsAccepted = false;
         PhoneInputEdited = false; PhoneInput = ""; ExistingPhone = null; CustomerNote = "";
+        ResetDepositReceipt();
 
         await using (var db = await DbFactory.CreateDbContextAsync())
         {
@@ -469,11 +471,14 @@ else
         await using var owned = existing is null ? await DbFactory.CreateDbContextAsync() : null;
         var db = existing ?? owned!;
         if (SelectedServiceIds.Count == 0) { EligibleResources = []; ProviderChoice = ""; return; }
-        var staff = await db.Resources.AsNoTracking().Where(x => x.BranchId == SelectedBranchId && x.Kind == "staff").OrderBy(x => x.Name).ToListAsync();
         var ids = SelectedServiceIds.ToList();
-        var assignments = await db.ServiceResources.AsNoTracking().Where(x => ids.Contains(x.ServiceId)).ToListAsync();
         // عضویت در شعبه به‌تنهایی کارمند را صلاحیت‌دار نمی‌کند؛ باید برای همه‌ی خدمات انتخابی تخصیص داشته باشد.
-        EligibleResources = staff.Where(r => ids.All(s => assignments.Any(a => a.ServiceId == s && a.ResourceId == r.Id))).ToList();
+        EligibleResources = await db.Resources
+            .Where(r => r.BranchId == SelectedBranchId && r.Kind == "staff" &&
+                r.ServiceResources.Count(link => ids.Contains(link.ServiceId)) == ids.Count)
+            .OrderBy(r => r.Name)
+            .Select(r => new Resource { Id = r.Id, Name = r.Name })
+            .ToListAsync();
         ApplyEligibleProviderSelection();
     }
 
@@ -526,6 +531,7 @@ else
     {
         SlotsLoadVersion++; IsLoadingSlots = false;
         SelectedSlot = null; ProviderChoice = ""; HasPendingProviderQuery = false; TermsAccepted = false; EnsureDateNotPast();
+        ResetDepositReceipt();
         await LoadBranchServicesAsync();
     }
 
@@ -895,22 +901,46 @@ else
         _ => "ثبت نوبت انجام نشد؛ اطلاعات را بررسی و دوباره تلاش کنید.",
     };
 
-    // از خودِ لحظه ساخته می‌شود (نه از هفته‌ی نمایش‌داده‌شده) و همیشه با منطقه‌ی زمانی شعبه و تقویم زبان فعال.
+    private void ResetDepositReceipt()
+    {
+        DepositTrackingCode = "";
+        ClearDepositImage();
+    }
+
+    private void ClearDepositImage()
+    {
+        DepositUploadVersion++;
+        DepositReceiptBase64 = null;
+        DepositReceiptContentType = null;
+        DepositReceiptFileName = null;
+    }
+
     private async Task OnDepositReceiptSelected(InputFileChangeEventArgs e)
     {
         var file = e.File;
-        if (file == null) return;
+        ClearDepositImage();
         if (file.Size > 5 * 1024 * 1024)
         {
             ErrorMessage = "حجم تصویر فیش واریز نباید بیشتر از ۵ مگابایت باشد.";
             return;
         }
-        using var ms = new MemoryStream();
-        await file.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024).CopyToAsync(ms);
-        DepositReceiptBase64 = Convert.ToBase64String(ms.ToArray());
-        DepositReceiptContentType = file.ContentType;
-        DepositReceiptFileName = file.Name;
-        ErrorMessage = null;
+        var version = DepositUploadVersion;
+        try
+        {
+            using var ms = new MemoryStream();
+            await using var stream = file.OpenReadStream(maxAllowedSize: 5 * 1024 * 1024);
+            await stream.CopyToAsync(ms);
+            if (version != DepositUploadVersion) return;
+            DepositReceiptBase64 = Convert.ToBase64String(ms.GetBuffer(), 0, (int)ms.Length);
+            DepositReceiptContentType = file.ContentType;
+            DepositReceiptFileName = file.Name;
+            ErrorMessage = null;
+        }
+        catch (Exception ex) when (ex is IOException or JSException or OperationCanceledException)
+        {
+            if (version == DepositUploadVersion)
+                ErrorMessage = "تصویر فیش خوانده نشد؛ دوباره آن را انتخاب کنید.";
+        }
     }
 
     private string FormatSelectedTime() =>
