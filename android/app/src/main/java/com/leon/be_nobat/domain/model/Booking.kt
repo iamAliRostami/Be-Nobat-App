@@ -13,6 +13,7 @@ data class SlotsResponse(
     val totalDurationMinutes: Int = 0,
     val totalPrice: Double = 0.0,
     val currency: String = "IRR",
+    val maxAdvanceDays: Int = 90,
     val slots: List<Slot> = emptyList(),
     val depositPercentage: Double? = null,
     val depositAmount: Double? = null,

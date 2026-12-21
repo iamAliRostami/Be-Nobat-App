@@ -33,6 +33,7 @@ class TokenManager(
 ) {
     companion object {
         private val KEY_TOKEN = stringPreferencesKey("encrypted_token")
+        private val KEY_REFRESH_TOKEN = stringPreferencesKey("encrypted_refresh_token")
         private val KEY_USER = stringPreferencesKey("encrypted_user")
         private val KEY_EXPIRES_AT = stringPreferencesKey("encrypted_expires_at")
         private val KEY_MANAGEMENT_CONTEXT = stringPreferencesKey("encrypted_management_context")
@@ -41,6 +42,9 @@ class TokenManager(
 
     /** Plain bearer token of the active account (decrypted). */
     val userToken: Flow<String?> = dataStore.data.map { it.decrypt(KEY_TOKEN) }.distinctUntilChanged().flowOn(Dispatchers.IO)
+
+    /** Plain refresh token of the active account (decrypted). */
+    val refreshToken: Flow<String?> = dataStore.data.map { it.decrypt(KEY_REFRESH_TOKEN) }.distinctUntilChanged().flowOn(Dispatchers.IO)
 
     /** The active persisted user (decoded from JSON). */
     val user: Flow<User?> = dataStore.data.map { prefs ->
@@ -98,11 +102,13 @@ class TokenManager(
         val token = userToken.first() ?: return@withContext null
         val userVal = user.first() ?: return@withContext null
         val exp = expiresAt.first()
+        val refresh = refreshToken.first()
         MobileSession(
             accessToken = token,
             tokenType = "Bearer",
             expiresAt = exp ?: "",
             user = userVal,
+            refreshToken = refresh,
         )
     }
 
@@ -138,6 +144,7 @@ class TokenManager(
         }
 
         val encToken = cryptoManager.encrypt(session.accessToken)
+        val encRefresh = session.refreshToken?.takeIf { it.isNotBlank() }?.let { cryptoManager.encrypt(it) }
         val encUser = cryptoManager.encrypt(json.encodeToString(User.serializer(), session.user))
         val encExp = session.expiresAt.takeIf { it.isNotBlank() }?.let { cryptoManager.encrypt(it) }
         val encAccounts = cryptoManager.encrypt(json.encodeToString(ListSerializer(SavedAccount.serializer()), currentAccounts))
@@ -149,6 +156,7 @@ class TokenManager(
 
         dataStore.edit { prefs ->
             prefs[KEY_TOKEN] = encToken
+            if (encRefresh != null) prefs[KEY_REFRESH_TOKEN] = encRefresh else prefs.remove(KEY_REFRESH_TOKEN)
             prefs[KEY_USER] = encUser
             if (encExp != null) prefs[KEY_EXPIRES_AT] = encExp else prefs.remove(KEY_EXPIRES_AT)
             if (encMgmt != null) prefs[KEY_MANAGEMENT_CONTEXT] = encMgmt else prefs.remove(KEY_MANAGEMENT_CONTEXT)
@@ -213,6 +221,7 @@ class TokenManager(
         currentAccounts[targetIndex] = target
 
         val encToken = cryptoManager.encrypt(target.session.accessToken)
+        val encRefresh = target.session.refreshToken?.takeIf { it.isNotBlank() }?.let { cryptoManager.encrypt(it) }
         val encUser = cryptoManager.encrypt(json.encodeToString(User.serializer(), target.session.user))
         val encExp = target.session.expiresAt.takeIf { it.isNotBlank() }?.let { cryptoManager.encrypt(it) }
         val encAccounts = cryptoManager.encrypt(json.encodeToString(ListSerializer(SavedAccount.serializer()), currentAccounts))
@@ -223,6 +232,7 @@ class TokenManager(
 
         dataStore.edit { prefs ->
             prefs[KEY_TOKEN] = encToken
+            if (encRefresh != null) prefs[KEY_REFRESH_TOKEN] = encRefresh else prefs.remove(KEY_REFRESH_TOKEN)
             prefs[KEY_USER] = encUser
             if (encExp != null) prefs[KEY_EXPIRES_AT] = encExp else prefs.remove(KEY_EXPIRES_AT)
             if (encMgmt != null) prefs[KEY_MANAGEMENT_CONTEXT] = encMgmt else prefs.remove(KEY_MANAGEMENT_CONTEXT)
@@ -253,6 +263,7 @@ class TokenManager(
         if (wasActive) {
             val nextActive = currentAccounts.maxByOrNull { it.lastActiveAt } ?: currentAccounts.first()
             val encToken = cryptoManager.encrypt(nextActive.session.accessToken)
+            val encRefresh = nextActive.session.refreshToken?.takeIf { it.isNotBlank() }?.let { cryptoManager.encrypt(it) }
             val encUser = cryptoManager.encrypt(json.encodeToString(User.serializer(), nextActive.session.user))
             val encExp = nextActive.session.expiresAt.takeIf { it.isNotBlank() }?.let { cryptoManager.encrypt(it) }
             val encAccounts = cryptoManager.encrypt(json.encodeToString(ListSerializer(SavedAccount.serializer()), currentAccounts))
@@ -262,6 +273,7 @@ class TokenManager(
 
             dataStore.edit { prefs ->
                 prefs[KEY_TOKEN] = encToken
+                if (encRefresh != null) prefs[KEY_REFRESH_TOKEN] = encRefresh else prefs.remove(KEY_REFRESH_TOKEN)
                 prefs[KEY_USER] = encUser
                 if (encExp != null) prefs[KEY_EXPIRES_AT] = encExp else prefs.remove(KEY_EXPIRES_AT)
                 if (encMgmt != null) prefs[KEY_MANAGEMENT_CONTEXT] = encMgmt else prefs.remove(KEY_MANAGEMENT_CONTEXT)
@@ -280,6 +292,7 @@ class TokenManager(
     suspend fun clear() = withContext(Dispatchers.IO) {
         dataStore.edit { prefs ->
             prefs.remove(KEY_TOKEN)
+            prefs.remove(KEY_REFRESH_TOKEN)
             prefs.remove(KEY_USER)
             prefs.remove(KEY_EXPIRES_AT)
             prefs.remove(KEY_MANAGEMENT_CONTEXT)

@@ -14,9 +14,12 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -81,8 +84,36 @@ class BeNobatApiClient(
     val client: HttpClient,
     val baseUrl: String,
     private val tokenProvider: suspend () -> String? = { null },
+    private val refreshSession: (suspend () -> String?)? = null,
 ) {
+    private val refreshMutex = Mutex()
+
     suspend fun currentToken(): String? = tokenProvider()
+
+    suspend fun executeWithRefresh(
+        path: String,
+        block: suspend (token: String?) -> HttpResponse,
+    ): HttpResponse {
+        val initialToken = currentToken()
+        val response = block(initialToken)
+        val refresher = refreshSession
+        if (response.status != HttpStatusCode.Unauthorized || initialToken.isNullOrBlank() ||
+            refresher == null || path.startsWith("/auth/")
+        ) {
+            return response
+        }
+
+        val refreshedToken = refreshMutex.withLock {
+            val latestToken = currentToken()
+            if (!latestToken.isNullOrBlank() && latestToken != initialToken) {
+                latestToken
+            } else {
+                runCatching { refresher.invoke() }.getOrNull()
+            }
+        } ?: return response
+
+        return block(refreshedToken)
+    }
 
     fun HttpRequestBuilder.bearer(token: String?) {
         token?.let { header(HttpHeaders.Authorization, "Bearer $it") }
@@ -121,6 +152,9 @@ class BeNobatApiClient(
 
     /** POST /auth/forgot-password */
     suspend inline fun <reified T> forgotPassword(body: JsonObject): Result<T> = post("/auth/forgot-password", body)
+
+    /** POST /auth/refresh — rotates refresh token and returns a fresh MobileSession. */
+    suspend inline fun <reified T> refresh(body: JsonObject): Result<T> = post("/auth/refresh", body)
 
     // ====================  ME  ====================
 
@@ -176,10 +210,16 @@ class BeNobatApiClient(
         category: String? = null,
         page: Int = 1,
         pageSize: Int = 20,
+        lat: Double? = null,
+        lng: Double? = null,
+        maxDistanceKm: Double? = null,
     ): Result<T> = get("/businesses") {
         q?.let { parameter("q", it) }
         city?.let { parameter("city", it) }
         category?.let { parameter("category", it) }
+        lat?.let { parameter("lat", it) }
+        lng?.let { parameter("lng", it) }
+        maxDistanceKm?.let { parameter("maxDistanceKm", it) }
         parameter("page", page)
         parameter("pageSize", pageSize)
     }
@@ -850,19 +890,21 @@ class BeNobatApiClient(
     public suspend inline fun <reified T> get(path: String, crossinline block: HttpRequestBuilder.() -> Unit = {}): Result<T> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val token = currentToken()
-                client.get("$baseUrl$path") { block(); bearer(token) }.ensureSuccess().body<T>()
+                executeWithRefresh(path) { token ->
+                    client.get("$baseUrl$path") { block(); bearer(token) }
+                }.ensureSuccess().body<T>()
             }
         }
 
     public suspend inline fun <reified T> post(path: String, body: JsonObject, crossinline block: HttpRequestBuilder.() -> Unit = {}): Result<T> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val token = currentToken()
-                client.post("$baseUrl$path") {
-                    contentType(ContentType.Application.Json)
-                    setBody(body)
-                    block(); bearer(token)
+                executeWithRefresh(path) { token ->
+                    client.post("$baseUrl$path") {
+                        contentType(ContentType.Application.Json)
+                        setBody(body)
+                        block(); bearer(token)
+                    }
                 }.ensureSuccess().body<T>()
             }
         }
@@ -871,19 +913,21 @@ class BeNobatApiClient(
     public suspend inline fun <reified T> postEmpty(path: String, crossinline block: HttpRequestBuilder.() -> Unit = {}): Result<T> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val token = currentToken()
-                client.post("$baseUrl$path") { block(); bearer(token) }.ensureSuccess().body<T>()
+                executeWithRefresh(path) { token ->
+                    client.post("$baseUrl$path") { block(); bearer(token) }
+                }.ensureSuccess().body<T>()
             }
         }
 
     public suspend inline fun <reified T> put(path: String, body: JsonObject, crossinline block: HttpRequestBuilder.() -> Unit = {}): Result<T> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val token = currentToken()
-                client.put("$baseUrl$path") {
-                    contentType(ContentType.Application.Json)
-                    setBody(body)
-                    block(); bearer(token)
+                executeWithRefresh(path) { token ->
+                    client.put("$baseUrl$path") {
+                        contentType(ContentType.Application.Json)
+                        setBody(body)
+                        block(); bearer(token)
+                    }
                 }.ensureSuccess().body<T>()
             }
         }
@@ -892,16 +936,18 @@ class BeNobatApiClient(
     public suspend fun putEmpty(path: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val token = currentToken()
-                client.put("$baseUrl$path") { bearer(token) }.ensureSuccess().let { }
+                executeWithRefresh(path) { token ->
+                    client.put("$baseUrl$path") { bearer(token) }
+                }.ensureSuccess().let { }
             }
         }
 
     public suspend fun delete(path: String): Result<Unit> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val token = currentToken()
-                client.delete("$baseUrl$path") { bearer(token) }.ensureSuccess().let { }
+                executeWithRefresh(path) { token ->
+                    client.delete("$baseUrl$path") { bearer(token) }
+                }.ensureSuccess().let { }
             }
         }
 
@@ -909,19 +955,21 @@ class BeNobatApiClient(
     public suspend inline fun <reified T> deleteReturning(path: String, crossinline block: HttpRequestBuilder.() -> Unit = {}): Result<T> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val token = currentToken()
-                client.delete("$baseUrl$path") { block(); bearer(token) }.ensureSuccess().body<T>()
+                executeWithRefresh(path) { token ->
+                    client.delete("$baseUrl$path") { block(); bearer(token) }
+                }.ensureSuccess().body<T>()
             }
         }
 
     public suspend inline fun <reified T> patch(path: String, body: JsonObject, crossinline block: HttpRequestBuilder.() -> Unit = {}): Result<T> =
         withContext(Dispatchers.IO) {
             runCatching {
-                val token = currentToken()
-                client.patch("$baseUrl$path") {
-                    contentType(ContentType.Application.Json)
-                    setBody(body)
-                    block(); bearer(token)
+                executeWithRefresh(path) { token ->
+                    client.patch("$baseUrl$path") {
+                        contentType(ContentType.Application.Json)
+                        setBody(body)
+                        block(); bearer(token)
+                    }
                 }.ensureSuccess().body<T>()
             }
         }

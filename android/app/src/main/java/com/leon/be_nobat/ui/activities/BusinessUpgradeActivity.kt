@@ -14,6 +14,7 @@ import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.MaterialAutoCompleteTextView
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import com.leon.be_nobat.BuildConfig
 import com.leon.be_nobat.R
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -34,6 +35,7 @@ import com.leon.be_nobat.helpers.BaseActivity
 import com.leon.be_nobat.helpers.DeepLinkHelper
 import com.leon.be_nobat.helpers.PersianUtils
 import com.leon.be_nobat.helpers.StatusBadgeHelper
+import com.leon.be_nobat.helpers.StoreChannel
 import android.widget.Toast
 import java.io.ByteArrayOutputStream
 import java.text.NumberFormat
@@ -58,6 +60,9 @@ class BusinessUpgradeActivity : BaseActivity() {
     private var initializedFromState = false
     private var isEditingResubmit = false
     private var selectedPlanType: String = "Trial7Days"
+    private val isMyketChannel: Boolean by lazy {
+        StoreChannel.from(BuildConfig.STORE_CHANNEL) == StoreChannel.MYKET
+    }
 
     private val extraBranchCards = mutableListOf<Pair<TextInputEditText, TextInputEditText>>()
 
@@ -88,6 +93,11 @@ class BusinessUpgradeActivity : BaseActivity() {
             finish()
         }
 
+        com.leon.be_nobat.helpers.PhonePasteHelper.attach(
+            findViewById(R.id.tilReqContactPhone),
+            findViewById(R.id.etReqContactPhone),
+        )
+
         findViewById<MaterialButton>(R.id.btnStartResubmit).setOnClickListener {
             isEditingResubmit = true
             prefillFormFromRequest()
@@ -108,10 +118,17 @@ class BusinessUpgradeActivity : BaseActivity() {
         }
 
         findViewById<View>(R.id.cardPlanTrial)?.setOnClickListener { selectPlan("Trial7Days") }
-        findViewById<View>(R.id.cardPlan1Month)?.setOnClickListener { selectPlan("Monthly") }
-        findViewById<View>(R.id.cardPlan3Months)?.setOnClickListener { selectPlan("Quarterly") }
-        findViewById<View>(R.id.cardPlan6Months)?.setOnClickListener { selectPlan("SemiAnnual") }
-        findViewById<View>(R.id.cardPlan1Year)?.setOnClickListener { selectPlan("Annual") }
+        if (isMyketChannel) {
+            findViewById<View>(R.id.cardPlan1Month)?.isVisible = false
+            findViewById<View>(R.id.cardPlan3Months)?.isVisible = false
+            findViewById<View>(R.id.cardPlan6Months)?.isVisible = false
+            findViewById<View>(R.id.cardPlan1Year)?.isVisible = false
+        } else {
+            findViewById<View>(R.id.cardPlan1Month)?.setOnClickListener { selectPlan("Monthly") }
+            findViewById<View>(R.id.cardPlan3Months)?.setOnClickListener { selectPlan("Quarterly") }
+            findViewById<View>(R.id.cardPlan6Months)?.setOnClickListener { selectPlan("SemiAnnual") }
+            findViewById<View>(R.id.cardPlan1Year)?.setOnClickListener { selectPlan("Annual") }
+        }
 
         viewModel.load()
         selectPlan(selectedPlanType)
@@ -130,8 +147,10 @@ class BusinessUpgradeActivity : BaseActivity() {
         findViewById<TextInputEditText>(R.id.etReqFirstBranchAddress)?.setText(req.firstBranchAddress)
         findViewById<TextInputEditText>(R.id.etReqDescription)?.setText(req.description.orEmpty())
 
-        if (req.planType.isNotBlank()) {
+        if (!isMyketChannel && req.planType.isNotBlank()) {
             selectPlan(req.planType)
+        } else {
+            selectPlan("Trial7Days")
         }
 
         val container = findViewById<LinearLayout>(R.id.layoutExtraBranchesContainer)
@@ -294,7 +313,7 @@ class BusinessUpgradeActivity : BaseActivity() {
                     tvPendingDescMsg?.text =
                         getString(R.string.business_request_pending_trial_msg, req?.businessName.orEmpty())
                     badgePending?.text = getString(R.string.business_request_pending_trial_badge)
-                } else if (req?.hasReceipt == true) {
+                } else if (isMyketChannel || req?.hasReceipt == true) {
                     tvPendingHeader?.text = getString(R.string.business_request_pending_header)
                     tvPendingDescMsg?.text =
                         getString(R.string.business_request_pending_detail_msg, req?.businessName.orEmpty())
@@ -353,11 +372,12 @@ class BusinessUpgradeActivity : BaseActivity() {
                     layoutExtra?.isVisible = false
                 }
 
-                // Hide bank info and receipt upload card if Trial
-                findViewById<View>(R.id.cardPendingBankInfo)?.isVisible = !isTrial
-                findViewById<View>(R.id.cardPendingReceipt)?.isVisible = !isTrial
+                // Hide bank info and receipt upload card if Trial or Myket flavor
+                val showBankPayment = !isTrial && !isMyketChannel
+                findViewById<View>(R.id.cardPendingBankInfo)?.isVisible = showBankPayment
+                findViewById<View>(R.id.cardPendingReceipt)?.isVisible = showBankPayment
 
-                if (!isTrial) {
+                if (showBankPayment) {
                     // Bank info in pending state
                     val pendingHolder = findViewById<TextView>(R.id.tvPendingAccountHolder)
                     val pBankParts = mutableListOf<String>()

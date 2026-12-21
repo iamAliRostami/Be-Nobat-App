@@ -146,7 +146,12 @@ class AdminFormDialog private constructor() {
                     layout.setEndIconOnClickListener { openPicker() }
                 } else {
                     fieldDef.default?.let { edit.setText(it) }
-                    fieldDef.inputType?.let { edit.inputType = it }
+                    fieldDef.inputType?.let {
+                        edit.inputType = it
+                        if (it == android.text.InputType.TYPE_CLASS_PHONE) {
+                            PhonePasteHelper.attach(layout, edit)
+                        }
+                    }
                 }
                 layout.visibility = View.VISIBLE
             }

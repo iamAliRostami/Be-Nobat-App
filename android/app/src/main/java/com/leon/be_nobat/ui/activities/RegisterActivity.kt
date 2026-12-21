@@ -24,6 +24,7 @@ class RegisterActivity : BaseActivity() {
 
         val etPhone = findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPhone)
         etPhone.filters = arrayOf(android.text.InputFilter.LengthFilter(11))
+        com.leon.be_nobat.helpers.PhonePasteHelper.attach(findViewById(R.id.tilPhone), etPhone)
 
         findViewById<android.widget.ImageButton>(R.id.btnBack).setOnClickListener { onBackPressedDispatcher.onBackPressed() }
 

@@ -74,6 +74,7 @@ data class ManagementBusiness(
     val daysUntilPlanExpiration: Int? = null,
     val isPlanExpired: Boolean = false,
     val activeBranchesCount: Int = 0,
+    val maxAdvanceDays: Int = 90,
 )
 
 @Serializable
@@ -130,6 +131,7 @@ data class ManagementBranch(
     val aparat: String? = null,
     val website: String? = null,
     val phone: String? = null,
+    val maxAdvanceDays: Int? = null,
 )
 
 @Serializable

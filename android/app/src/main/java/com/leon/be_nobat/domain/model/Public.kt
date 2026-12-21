@@ -53,6 +53,8 @@ data class Business(
     val aparat: String? = null,
     val website: String? = null,
     val isPlanExpired: Boolean = false,
+    val maxAdvanceDays: Int = 90,
+    val distanceKm: Double? = null,
 )
 
 @Serializable
@@ -89,6 +91,7 @@ data class BusinessDetail(
     val aparat: String? = null,
     val website: String? = null,
     val isPlanExpired: Boolean = false,
+    val maxAdvanceDays: Int = 90,
 )
 
 @Serializable
@@ -120,6 +123,7 @@ data class Branch(
     val aparat: String? = null,
     val website: String? = null,
     val phone: String? = null,
+    val maxAdvanceDays: Int = 90,
 )
 
 @Serializable

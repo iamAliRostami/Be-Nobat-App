@@ -36,7 +36,7 @@ class HomeLoadingTest {
             peak = maxOf(peak, active)
             try { delay(100) } finally { active-- }
         }
-        override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int): Result<ApiPage<Business>> {
+        override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int, lat: Double?, lng: Double?, maxDistanceKm: Double?): Result<ApiPage<Business>> {
             delay(100)
             return Result.success(ApiPage((1..6).map { Business(id = "$it") }, total = 6))
         }
@@ -76,7 +76,7 @@ class HomeLoadingTest {
 
     @Test fun `slow obsolete refresh cannot overwrite newer search`() = runTest(dispatcher) {
         val repo = object : Businesses() {
-            override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int): Result<ApiPage<Business>> {
+            override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int, lat: Double?, lng: Double?, maxDistanceKm: Double?): Result<ApiPage<Business>> {
                 // Simulate a source that returns despite cancellation.
                 withContext(NonCancellable) { delay(if (q == "old") 1000 else 100) }
                 return Result.success(ApiPage(listOf(Business(id = q ?: "initial")), total = 1))
@@ -98,7 +98,7 @@ class HomeLoadingTest {
     @Test fun `refresh cancels obsolete pagination and blocks duplicate page requests`() = runTest(dispatcher) {
         var pageTwoCalls = 0
         val repo = object : Businesses() {
-            override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int): Result<ApiPage<Business>> {
+            override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int, lat: Double?, lng: Double?, maxDistanceKm: Double?): Result<ApiPage<Business>> {
                 if (page == 2) pageTwoCalls++
                 withContext(NonCancellable) { delay(if (page == 2) 1000 else 100) }
                 return Result.success(ApiPage(listOf(Business(id = "${q ?: "initial"}-$page")), page, 1, 2))

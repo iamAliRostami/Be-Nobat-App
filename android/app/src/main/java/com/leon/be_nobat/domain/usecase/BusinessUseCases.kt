@@ -17,7 +17,8 @@ class ListBusinessesUseCase(private val repo: BusinessRepository) {
     suspend operator fun invoke(
         q: String? = null, city: String? = null, category: String? = null,
         page: Int = 1, pageSize: Int = 20,
-    ): Result<ApiPage<Business>> = repo.listBusinesses(q, city, category, page, pageSize)
+        lat: Double? = null, lng: Double? = null, maxDistanceKm: Double? = null,
+    ): Result<ApiPage<Business>> = repo.listBusinesses(q, city, category, page, pageSize, lat, lng, maxDistanceKm)
 }
 
 class GetBusinessUseCase(private val repo: BusinessRepository) {

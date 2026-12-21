@@ -24,6 +24,7 @@ import com.google.android.material.materialswitch.MaterialSwitch
 import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.textfield.TextInputEditText
 import com.google.android.material.textfield.TextInputLayout
+import com.leon.be_nobat.BuildConfig
 import com.leon.be_nobat.R
 import com.leon.be_nobat.data.local.TokenManager
 import com.leon.be_nobat.data.remote.BeNobatApiConfig
@@ -38,6 +39,7 @@ import com.leon.be_nobat.helpers.EntityMediaDialogHelper
 import com.leon.be_nobat.helpers.JalaliDateHelper
 import com.leon.be_nobat.helpers.MediaEntityKind
 import com.leon.be_nobat.helpers.PersianUtils
+import com.leon.be_nobat.helpers.StoreChannel
 import com.leon.be_nobat.helpers.BaseActivity
 import com.leon.be_nobat.helpers.CancellationNoticeEditor
 import com.leon.be_nobat.helpers.DeepLinkHelper
@@ -461,6 +463,7 @@ class AdminBusinessEditActivity : BaseActivity() {
                 loadingProgress.isVisible = false
                 existingBusiness = business
                 cancellationEditor.setValue(business.cancellationNoticeMinutes, allowInheritance = false)
+                findViewById<TextInputEditText>(R.id.etMaxAdvanceDays)?.setText(business.maxAdvanceDays.toString())
                 etBusinessName.setText(business.name)
                 etBusinessSlug.setText(business.slug)
                 etBusinessDescription.setText(business.description)
@@ -627,6 +630,14 @@ class AdminBusinessEditActivity : BaseActivity() {
         val aparat = etAparat.text?.toString()?.trim()?.takeIf { it.isNotBlank() }
         val website = etWebsite.text?.toString()?.trim()?.takeIf { it.isNotBlank() }
 
+        val maxAdvanceRaw = findViewById<TextInputEditText>(R.id.etMaxAdvanceDays)?.text?.toString()?.trim()
+        val maxAdvanceDays = if (maxAdvanceRaw.isNullOrEmpty()) 90 else maxAdvanceRaw.toIntOrNull()
+        if (maxAdvanceDays == null || maxAdvanceDays !in 1..365) {
+            findViewById<TextInputLayout>(R.id.tilMaxAdvanceDays)?.error = getString(R.string.error_max_advance_days_range)
+            return
+        }
+        findViewById<TextInputLayout>(R.id.tilMaxAdvanceDays)?.error = null
+
         val input = ManagementBusinessInput(
             name = name,
             slug = slug,
@@ -638,6 +649,7 @@ class AdminBusinessEditActivity : BaseActivity() {
             firstBranchAddress = branchAddress,
             firstBranchWeeklyHours = hours,
             cancellationNoticeMinutes = cancellationEditor.value,
+            maxAdvanceDays = maxAdvanceDays,
             depositPercentage = depositPct,
             depositCardNumber = depositCard,
             depositIban = depositIban,
@@ -733,6 +745,7 @@ class AdminBusinessEditActivity : BaseActivity() {
             var selectedIdx = 1
             var receiptBase64: String? = null
             val isPlatform = isPlatformAdmin()
+            val isMyketChannel = StoreChannel.from(BuildConfig.STORE_CHANNEL) == StoreChannel.MYKET
 
             val dialogView = android.view.LayoutInflater.from(this@AdminBusinessEditActivity)
                 .inflate(R.layout.dialog_renew_plan, null)
@@ -741,6 +754,8 @@ class AdminBusinessEditActivity : BaseActivity() {
             val actvPlan = dialogView.findViewById<android.widget.AutoCompleteTextView>(R.id.actvRenewPlan)
             val tvCostLabel = dialogView.findViewById<TextView>(R.id.tvRenewCostLabel)
             val tvCostValue = dialogView.findViewById<TextView>(R.id.tvRenewCostValue)
+            val cardBankDetails = dialogView.findViewById<View>(R.id.cardRenewBankDetails)
+            val tvRenewMyketNotice = dialogView.findViewById<TextView>(R.id.tvRenewMyketNotice)
             val layoutBankCardRow = dialogView.findViewById<View>(R.id.layoutBankCardRow)
             val tvBankCard = dialogView.findViewById<TextView>(R.id.tvBankCard)
             val btnCopyCard = dialogView.findViewById<android.widget.ImageButton>(R.id.btnCopyCard)
@@ -748,6 +763,7 @@ class AdminBusinessEditActivity : BaseActivity() {
             val tvBankIban = dialogView.findViewById<TextView>(R.id.tvBankIban)
             val btnCopyIban = dialogView.findViewById<android.widget.ImageButton>(R.id.btnCopyIban)
             val tvBankEmpty = dialogView.findViewById<TextView>(R.id.tvBankEmpty)
+            val tilTracking = dialogView.findViewById<View>(R.id.tilRenewTracking)
             val etTracking = dialogView.findViewById<TextInputEditText>(R.id.etRenewTracking)
             val btnPickReceipt = dialogView.findViewById<MaterialButton>(R.id.btnRenewPickReceipt)
             val btnCancel = dialogView.findViewById<MaterialButton>(R.id.btnRenewCancel)
@@ -790,54 +806,67 @@ class AdminBusinessEditActivity : BaseActivity() {
             val holder = pricing.accountHolder?.trim().orEmpty()
             val iban = pricing.iban?.trim().orEmpty()
 
-            if (cardNum.isNotEmpty()) {
-                layoutBankCardRow.visibility = View.VISIBLE
-                tvBankCard.text = buildString {
-                    append("شماره کارت: $cardNum")
-                    if (holder.isNotEmpty()) append(" ($holder)")
+            if (isMyketChannel) {
+                cardBankDetails.visibility = View.GONE
+                tilTracking.visibility = View.GONE
+                btnPickReceipt.visibility = View.GONE
+                if (!isPlatform) {
+                    tvRenewMyketNotice.visibility = View.VISIBLE
+                    btnConfirm.visibility = View.GONE
+                    btnCancel.text = "بستن"
+                } else {
+                    btnConfirm.text = "تمدید فوری"
                 }
-                btnCopyCard.setOnClickListener { copyToClipboard("شماره کارت", cardNum) }
             } else {
-                layoutBankCardRow.visibility = View.GONE
-            }
+                if (cardNum.isNotEmpty()) {
+                    layoutBankCardRow.visibility = View.VISIBLE
+                    tvBankCard.text = buildString {
+                        append("شماره کارت: $cardNum")
+                        if (holder.isNotEmpty()) append(" ($holder)")
+                    }
+                    btnCopyCard.setOnClickListener { copyToClipboard("شماره کارت", cardNum) }
+                } else {
+                    layoutBankCardRow.visibility = View.GONE
+                }
 
-            if (iban.isNotEmpty()) {
-                layoutBankIbanRow.visibility = View.VISIBLE
-                tvBankIban.text = "شبا: $iban"
-                btnCopyIban.setOnClickListener { copyToClipboard("شماره شبا", iban) }
-            } else {
-                layoutBankIbanRow.visibility = View.GONE
-            }
+                if (iban.isNotEmpty()) {
+                    layoutBankIbanRow.visibility = View.VISIBLE
+                    tvBankIban.text = "شبا: $iban"
+                    btnCopyIban.setOnClickListener { copyToClipboard("شماره شبا", iban) }
+                } else {
+                    layoutBankIbanRow.visibility = View.GONE
+                }
 
-            tvBankEmpty.visibility = if (cardNum.isEmpty() && iban.isEmpty()) View.VISIBLE else View.GONE
+                tvBankEmpty.visibility = if (cardNum.isEmpty() && iban.isEmpty()) View.VISIBLE else View.GONE
 
-            btnPickReceipt.text = if (isPlatform) {
-                "انتخاب تصویر فیش واریزی (اختیاری)"
-            } else {
-                "انتخاب تصویر فیش واریزی *"
-            }
-            btnPickReceipt.setOnClickListener {
-                pendingCropAspectRatio = 0f
-                onImagePickedCallback = { uri ->
-                    lifecycleScope.launch {
-                        processImage(uri) { b64, _ ->
-                            receiptBase64 = b64
-                            btnPickReceipt.text = "✓ تصویر فیش انتخاب شد (تغییر)"
-                            btnPickReceipt.strokeColor = androidx.core.content.ContextCompat.getColorStateList(
-                                this@AdminBusinessEditActivity,
-                                R.color.colorPrimary,
-                            )
-                            btnPickReceipt.backgroundTintList = androidx.core.content.ContextCompat.getColorStateList(
-                                this@AdminBusinessEditActivity,
-                                R.color.plan_calc_card_bg,
-                            )
+                btnPickReceipt.text = if (isPlatform) {
+                    "انتخاب تصویر فیش واریزی (اختیاری)"
+                } else {
+                    "انتخاب تصویر فیش واریزی *"
+                }
+                btnPickReceipt.setOnClickListener {
+                    pendingCropAspectRatio = 0f
+                    onImagePickedCallback = { uri ->
+                        lifecycleScope.launch {
+                            processImage(uri) { b64, _ ->
+                                receiptBase64 = b64
+                                btnPickReceipt.text = "✓ تصویر فیش انتخاب شد (تغییر)"
+                                btnPickReceipt.strokeColor = androidx.core.content.ContextCompat.getColorStateList(
+                                    this@AdminBusinessEditActivity,
+                                    R.color.colorPrimary,
+                                )
+                                btnPickReceipt.backgroundTintList = androidx.core.content.ContextCompat.getColorStateList(
+                                    this@AdminBusinessEditActivity,
+                                    R.color.plan_calc_card_bg,
+                                )
+                            }
                         }
                     }
+                    pickReceiptLauncher.launch("image/*")
                 }
-                pickReceiptLauncher.launch("image/*")
-            }
 
-            btnConfirm.text = if (isPlatform) "تمدید فوری" else "ارسال درخواست"
+                btnConfirm.text = if (isPlatform) "تمدید فوری" else "ارسال درخواست"
+            }
 
             val dialog = com.google.android.material.dialog.MaterialAlertDialogBuilder(this@AdminBusinessEditActivity)
                 .setView(dialogView)

@@ -84,7 +84,20 @@ class BusinessAdapter(
                 val cat = item.category.trim()
                 tvCategory.text = cat.ifBlank { root.context.getString(R.string.cat_all) }
                 tvBusinessName.text = item.name
-                tvCity.text = item.city.ifBlank { "ایران" }
+                val cityText = item.city.ifBlank { "ایران" }
+                val distKm = item.distanceKm
+                tvCity.text = if (distKm != null) {
+                    val distLabel = if (distKm < 1.0) {
+                        val meters = (distKm * 1000).toInt().coerceAtLeast(10)
+                        root.context.getString(R.string.distance_m_format, PersianUtils.toPersianDigits(meters))
+                    } else {
+                        val formattedKm = PersianUtils.toPersianDigits(String.format(Locale.US, "%.1f", distKm))
+                        root.context.getString(R.string.distance_km_format, formattedKm)
+                    }
+                    "$cityText • $distLabel"
+                } else {
+                    cityText
+                }
 
                 // Decorative Cover
                 coverLayout.setBackgroundResource(getCoverBackground(cat))

@@ -95,6 +95,7 @@ class PlatformSettingsActivity : BaseActivity() {
         etPhone = findViewById(R.id.etSettingsPhone)
         etSupportPhone = findViewById(R.id.etSettingsSupportPhone)
         etMobile = findViewById(R.id.etSettingsMobile)
+        com.leon.be_nobat.helpers.PhonePasteHelper.attach(findViewById(R.id.tilSettingsMobile), etMobile)
         etEmail = findViewById(R.id.etSettingsEmail)
         etInfoEmail = findViewById(R.id.etSettingsInfoEmail)
 

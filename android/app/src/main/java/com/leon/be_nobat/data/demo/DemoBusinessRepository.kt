@@ -22,6 +22,9 @@ class DemoBusinessRepository(
         category: String?,
         page: Int,
         pageSize: Int,
+        lat: Double?,
+        lng: Double?,
+        maxDistanceKm: Double?,
     ): Result<ApiPage<Business>> = runCatching {
         simulateNetworkDelay(180, 320)
         dataStore.read { state ->

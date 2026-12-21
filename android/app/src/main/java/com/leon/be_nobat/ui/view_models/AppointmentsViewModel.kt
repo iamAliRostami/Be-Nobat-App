@@ -7,6 +7,8 @@ import com.leon.be_nobat.domain.model.Appointment
 import com.leon.be_nobat.domain.usecase.CancelAppointmentUseCase
 import com.leon.be_nobat.domain.usecase.CreateReviewUseCase
 import com.leon.be_nobat.domain.usecase.ListAppointmentsUseCase
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,27 +44,44 @@ class AppointmentsViewModel(
     private val _state = MutableStateFlow(AppointmentsUiState(loading = true))
     val state: StateFlow<AppointmentsUiState> = _state.asStateFlow()
 
+    private var loadJob: Job? = null
+
     init { load() }
 
-    fun load() = viewModelScope.launch {
-        val s = _state.value
-        _state.value = s.copy(loading = true, error = null)
-        listAppointments(s.tab.apiStatus)
-            .onSuccess { page: ApiPage<Appointment> ->
+    fun load() {
+        loadJob?.cancel()
+        val current = _state.value
+        _state.value = current.copy(loading = true, error = null)
+        loadJob = viewModelScope.launch {
+            val result = listAppointments(current.tab.apiStatus)
+            ensureActive()
+            result.onSuccess { page: ApiPage<Appointment> ->
                 _state.value = _state.value.copy(loading = false, items = page.items, total = page.total, error = null)
+            }.onFailure { e ->
+                _state.value = _state.value.copy(loading = false, error = e.message)
             }
-            .onFailure { e -> _state.value = _state.value.copy(loading = false, error = e.message) }
+        }
     }
 
     fun selectTab(tab: AppointmentTab) {
-        _state.value = _state.value.copy(tab = tab)
+        val current = _state.value
+        if (tab == current.tab && (current.loading || current.error == null)) return
+        _state.value = current.copy(tab = tab, items = emptyList(), total = 0)
         load()
     }
 
     fun cancel(id: String) = viewModelScope.launch {
         cancelAppointment(id).onSuccess { updated ->
-            val items = _state.value.items.map { if (it.id == id) updated else it }
-            _state.value = _state.value.copy(items = items)
+            val current = _state.value
+            val items = current.items.mapNotNull {
+                when {
+                    it.id != id -> it
+                    current.tab.apiStatus == null || current.tab.apiStatus == updated.status -> updated
+                    else -> null
+                }
+            }
+            _state.value = current.copy(items = items)
+            load()
         }.onFailure { e -> _state.value = _state.value.copy(error = e.message) }
     }
 
@@ -99,6 +118,7 @@ class AppointmentsViewModel(
     fun submitReview(rating: Int? = null, comment: String? = null) = viewModelScope.launch {
         val s = _state.value
         val id = s.reviewForAppointmentId ?: return@launch
+        if (s.reviewSubmitting) return@launch
         val finalRating = rating?.coerceIn(1, 5) ?: s.reviewRating
         val finalComment = comment ?: s.reviewComment
         _state.value = s.copy(

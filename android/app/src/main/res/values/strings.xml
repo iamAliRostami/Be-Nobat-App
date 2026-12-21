@@ -862,7 +862,7 @@
     <string name="business_request_extra_branch_address_hint">مثال: میدان تجریش، پاساژ تندیس</string>
     <string name="business_request_remove_branch">حذف این شعبه</string>
     <string name="business_request_pricing_base" formatted="false">هزینه ثبت کسب‌وکار (شعبه اول): %s تومان</string>
-    <string name="business_request_pricing_extra" formatted="false">هزینه %d شعبه اضافی: %s تومان</string>
+    <string name="business_request_pricing_extra">هزینه %1$d شعبه اضافی: %2$s تومان</string>
     <string name="business_request_pricing_total" formatted="false">مبلغ کل قابل پرداخت: %s تومان</string>
     <string name="business_request_bank_card_label" formatted="false">شماره کارت: %s</string>
     <string name="business_request_bank_iban_label" formatted="false">شماره شبا: %s</string>
@@ -1014,4 +1014,26 @@
     <string name="announcement_search_branches_hint">جست‌وجوی نام شعبه یا کسب‌وکار...</string>
     <string name="announcement_search_businesses_hint">جست‌وجوی نام کسب‌وکار یا شهر...</string>
     <string name="announcements_empty_state">تاکنون پیامی ارسال نشده است</string>
+    <string name="action_paste">جای‌گذاری شماره</string>
+    <string name="paste_clipboard_empty">حافظه موقت (کلیپ‌بورد) خالی است.</string>
+    <string name="paste_invalid_mobile">متن کپی‌شده شماره موبایل معتبر نیست.</string>
+    <string name="max_advance_days_label">محدودیت بازه رزرو آینده (تعداد روز از امروز)</string>
+    <string name="max_advance_days_hint">بین ۱ تا ۳۶۵ روز (پیش‌فرض: ۹۰)</string>
+    <string name="max_advance_days_branch_hint">بین ۱ تا ۳۶۵ روز (خالی = پیروی از کسب‌وکار)</string>
+    <string name="error_max_advance_days_range">بازه مجاز رزرو باید بین ۱ تا ۳۶۵ روز باشد.</string>
+    <string name="error_booking_outside_horizon_days">رزرو فقط از امروز تا %1$d روز آینده امکان‌پذیر است.</string>
+    <string name="nearby_search_title">جستجو بر اساس موقعیت مکانی</string>
+    <string name="nearby_use_gps">استفاده از موقعیت فعلی (GPS)</string>
+    <string name="nearby_pick_on_map">انتخاب موقعیت روی نقشه</string>
+    <string name="nearby_radius_label">حداکثر فاصله از موقعیت انتخابی</string>
+    <string name="nearby_radius_all">همه فاصله‌ها</string>
+    <string name="nearby_radius_km">تا %1$d کیلومتر</string>
+    <string name="nearby_current_location_label">نزدیک‌ترین به موقعیت فعلی</string>
+    <string name="nearby_map_location_label">نزدیک‌ترین به موقعیت روی نقشه</string>
+    <string name="nearby_clear">حذف موقعیت</string>
+    <string name="nearby_permission_denied">برای یافتن مراکز نزدیک، دسترسی موقعیت مکانی لازم است.</string>
+    <string name="nearby_location_unavailable">موقعیت فعلی دریافت نشد؛ لطفاً GPS را روشن کنید یا از روی نقشه انتخاب نمایید.</string>
+    <string name="distance_km_format">%1$s کیلومتر</string>
+    <string name="distance_m_format">%1$s متر</string>
+    <string name="booking_receipt_size_error">حجم تصویر فیش باید حداکثر ۵ مگابایت باشد.</string>
 </resources>

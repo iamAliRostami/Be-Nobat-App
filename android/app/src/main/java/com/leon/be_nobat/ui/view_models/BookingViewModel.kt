@@ -15,6 +15,8 @@ import com.leon.be_nobat.domain.usecase.ListBranchesUseCase
 import com.leon.be_nobat.domain.usecase.ListBranchServicesUseCase
 import com.leon.be_nobat.domain.usecase.ListProvidersUseCase
 import com.leon.be_nobat.helpers.JalaliDateHelper
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -68,7 +70,10 @@ class BookingViewModel(
     private val createAppointment: CreateAppointmentUseCase,
 ) : ViewModel() {
 
-    private var businessId: String = ""
+    private var branchesJob: Job? = null
+    private var servicesJob: Job? = null
+    private var providersJob: Job? = null
+    private var slotsJob: Job? = null
 
     private val _state = MutableStateFlow(BookingUiState(date = JalaliDateHelper.getTodayIso()))
     val state: StateFlow<BookingUiState> = _state.asStateFlow()
@@ -81,23 +86,29 @@ class BookingViewModel(
         initialSlotStartsAt: String? = null,
         initialResourceId: String? = null,
     ) {
-        if (id == businessId && _state.value.branches.isNotEmpty() && initialServiceId == null) return
-        businessId = id
+        val current = _state.value
+        if (id.isBlank() || (id == current.businessId &&
+                (current.branches.isNotEmpty() || branchesJob?.isActive == true))) return
+        branchesJob?.cancel()
+        servicesJob?.cancel()
+        providersJob?.cancel()
+        slotsJob?.cancel()
         val dateToUse = initialDate ?: JalaliDateHelper.getTodayIso()
-        _state.value = _state.value.copy(businessId = id, date = dateToUse)
-        loadBranches(initialBranchId, initialServiceId, dateToUse, initialSlotStartsAt, initialResourceId)
+        _state.value = BookingUiState(businessId = id, date = dateToUse, loadingBranches = true)
+        branchesJob = loadBranches(id, initialBranchId, initialServiceId, dateToUse, initialSlotStartsAt, initialResourceId)
     }
 
     private fun loadBranches(
+        businessId: String,
         initialBranchId: String? = null,
         initialServiceId: String? = null,
         initialDate: String? = null,
         initialSlotStartsAt: String? = null,
         initialResourceId: String? = null,
     ) = viewModelScope.launch {
-        _state.value = _state.value.copy(loadingBranches = true)
-        listBranches(businessId)
-            .onSuccess { res ->
+        val result = listBranches(businessId)
+        ensureActive()
+        result.onSuccess { res ->
                 val list = res.items
                 val selected = if (!initialBranchId.isNullOrBlank()) {
                     list.firstOrNull { it.id == initialBranchId } ?: list.firstOrNull()
@@ -106,7 +117,7 @@ class BookingViewModel(
                 }
                 _state.value = _state.value.copy(branches = list, branchId = selected?.id ?: "", loadingBranches = false)
                 if (selected != null) {
-                    loadServices(selected.id, initialServiceId, initialDate, initialSlotStartsAt, initialResourceId)
+                    servicesJob = loadServices(selected.id, initialServiceId, initialDate, initialSlotStartsAt, initialResourceId)
                 }
             }
             .onFailure { e ->
@@ -115,16 +126,27 @@ class BookingViewModel(
     }
 
     fun selectBranch(id: String) {
-        if (id == _state.value.branchId && _state.value.services.isNotEmpty()) return
-        _state.value = _state.value.copy(
+        val current = _state.value
+        if (id == current.branchId && (current.services.isNotEmpty() || current.loadingServices)) return
+        servicesJob?.cancel()
+        providersJob?.cancel()
+        slotsJob?.cancel()
+        _state.value = current.copy(
             branchId = id,
+            services = emptyList(),
             selectedServices = emptyList(),
             providers = emptyList(),
             selectedProviderId = null,
             slots = null,
-            selectedSlot = null
+            selectedSlot = null,
+            loadingProviders = false,
+            loadingSlots = false,
+            depositTrackingCode = "",
+            depositReceiptBase64 = null,
+            depositReceiptContentType = null,
+            depositReceiptFileName = null,
         )
-        loadServices(id)
+        servicesJob = loadServices(id)
     }
 
     private fun loadServices(
@@ -135,8 +157,9 @@ class BookingViewModel(
         initialResourceId: String? = null,
     ) = viewModelScope.launch {
         _state.value = _state.value.copy(loadingServices = true)
-        listBranchServices(businessId, branchId)
-            .onSuccess { res ->
+        val result = listBranchServices(_state.value.businessId, branchId)
+        ensureActive()
+        result.onSuccess { res ->
                 val services = res.items
                 val matched = if (!initialServiceId.isNullOrBlank()) {
                     services.filter { it.id == initialServiceId }
@@ -158,7 +181,7 @@ class BookingViewModel(
                     selectedProviderId = initialResourceId ?: _state.value.selectedProviderId,
                 )
                 if (selected.isNotEmpty()) {
-                    loadProviders(initialSlotStartsAt)
+                    providersJob = loadProviders(initialSlotStartsAt)
                 }
             }
             .onFailure { e ->
@@ -167,18 +190,23 @@ class BookingViewModel(
     }
 
     fun toggleService(service: Service) {
+        if (_state.value.services.none { it.id == service.id }) return
+        providersJob?.cancel()
+        slotsJob?.cancel()
         val current = _state.value.selectedServices.toMutableList()
         if (current.any { it.id == service.id }) current.removeAll { it.id == service.id }
         else current.add(service)
         _state.value = _state.value.copy(
             selectedServices = current,
+            loadingProviders = false,
+            loadingSlots = false,
             providers = emptyList(),
             selectedProviderId = null,
             slots = null,
             selectedSlot = null,
         )
         if (current.isNotEmpty()) {
-            loadProviders()
+            providersJob = loadProviders()
         }
     }
 
@@ -186,8 +214,9 @@ class BookingViewModel(
         val s = _state.value
         if (s.selectedServiceIds.isEmpty()) return@launch
         _state.value = s.copy(loadingProviders = true)
-        listProviders(businessId, s.branchId, s.selectedServiceIds.joinToString(","))
-            .onSuccess { res ->
+        val result = listProviders(s.businessId, s.branchId, s.selectedServiceIds.joinToString(","))
+        ensureActive()
+        result.onSuccess { res ->
                 val providers = res.items
                 val autoSelectedProvider = if (s.selectedProviderId != null && providers.any { it.id == s.selectedProviderId }) {
                     s.selectedProviderId
@@ -209,52 +238,48 @@ class BookingViewModel(
     }
 
     fun selectProvider(id: String?) {
-        _state.value = _state.value.copy(selectedProviderId = id, slots = null, selectedSlot = null)
-        if (_state.value.date.isNotBlank() && _state.value.selectedServices.isNotEmpty()) {
-            loadSlots()
-        }
+        val current = _state.value
+        if (id == current.selectedProviderId && (current.loadingSlots || current.slots != null)) return
+        _state.value = current.copy(selectedProviderId = id, slots = null, selectedSlot = null)
+        loadSlots()
     }
 
     fun setDate(date: String) {
-        _state.value = _state.value.copy(date = date, slots = null, selectedSlot = null)
-        if (_state.value.selectedServices.isNotEmpty()) {
-            loadSlots()
+        val current = _state.value
+        if (date == current.date && (current.loadingSlots || current.slots != null)) return
+        _state.value = current.copy(date = date, slots = null, selectedSlot = null)
+        loadSlots()
+    }
+
+    fun loadSlots(initialSlotStartsAt: String? = null) {
+        val s = _state.value
+        if (s.date.isBlank() || s.selectedServices.isEmpty() || s.loadingProviders) return
+        slotsJob?.cancel()
+        _state.value = s.copy(loadingSlots = true, slots = null, selectedSlot = null)
+        slotsJob = viewModelScope.launch {
+            val result = getSlots(s.businessId, s.branchId, s.selectedServiceIds.joinToString(","), s.date, s.selectedProviderId)
+            ensureActive()
+            result.onSuccess { response ->
+                val autoSlot = response.slots.firstOrNull {
+                    it.isAvailable && it.startsAt == initialSlotStartsAt &&
+                        (s.selectedProviderId == null || it.resourceId == s.selectedProviderId)
+                }
+                _state.value = _state.value.copy(
+                    slots = response,
+                    selectedSlot = autoSlot,
+                    loadingSlots = false,
+                )
+            }.onFailure { error ->
+                _state.value = _state.value.copy(loadingSlots = false, error = error.message)
+            }
         }
     }
 
-    fun loadSlots(initialSlotStartsAt: String? = null) = viewModelScope.launch {
-        val s = _state.value
-        if (s.date.isBlank() || s.selectedServiceIds.isEmpty()) return@launch
-        _state.value = s.copy(loadingSlots = true)
-        getSlots(s.businessId, s.branchId, s.selectedServiceIds.joinToString(","), s.date, s.selectedProviderId)
-            .onSuccess { resp ->
-                val autoSlot = if (!initialSlotStartsAt.isNullOrBlank()) {
-                    resp.slots.firstOrNull { it.startsAt == initialSlotStartsAt }
-                } else null
-                _state.value = _state.value.copy(
-                    slots = resp,
-                    selectedSlot = autoSlot ?: _state.value.selectedSlot,
-                    loadingSlots = false,
-                )
-            }
-            .onFailure { e ->
-                val emptySlotsResponse = SlotsResponse(
-                    date = s.date,
-                    timeZoneId = "Asia/Tehran",
-                    totalDurationMinutes = s.totalDuration,
-                    totalPrice = s.totalPrice,
-                    currency = "IRR",
-                    slots = emptyList()
-                )
-                _state.value = _state.value.copy(
-                    slots = emptySlotsResponse,
-                    loadingSlots = false,
-                )
-            }
-    }
-
     fun selectSlot(slot: Slot) {
-        _state.value = _state.value.copy(selectedSlot = slot)
+        val current = _state.value
+        if (slot.isAvailable && !current.loadingSlots && current.slots?.slots?.contains(slot) == true) {
+            _state.value = current.copy(selectedSlot = slot)
+        }
     }
 
     fun setStep(step: Int) {
@@ -276,6 +301,7 @@ class BookingViewModel(
     fun book() = viewModelScope.launch {
         val s = _state.value
         val slot = s.selectedSlot ?: return@launch
+        if (s.booking || s.bookedTrackingCode != null) return@launch
         if (!s.termsAccepted) {
             _state.value = s.copy(error = "terms_required")
             return@launch

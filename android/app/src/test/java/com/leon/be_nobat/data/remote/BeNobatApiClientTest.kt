@@ -1,5 +1,7 @@
 package com.leon.be_nobat.data.remote
 
+import com.leon.be_nobat.data.repository.BookingRepositoryImpl
+import com.leon.be_nobat.domain.model.BookingInput
 import com.leon.be_nobat.domain.model.MobileSession
 import com.leon.be_nobat.domain.model.User
 import io.ktor.client.HttpClient
@@ -13,12 +15,15 @@ import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import io.ktor.http.content.OutgoingContent
 import io.ktor.serialization.kotlinx.json.json
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -100,6 +105,35 @@ class BeNobatApiClientTest {
         // available; the .NET server tolerates the redundant header on
         // /auth/login (it just ignores it).
         assertEquals("Bearer test-token-123", capturedAuthHeader)
+    }
+
+    @Test
+    fun `booking sends the deposit fields to the mobile endpoint`() = runBlocking {
+        val api = api { request ->
+            assertEquals("/api/v1/appointments", request.url.encodedPath)
+            val payload = (request.body as OutgoingContent.ByteArrayContent).bytes().decodeToString()
+            val body = json.parseToJsonElement(payload).jsonObject
+            assertEquals("123", body.getValue("depositTrackingCode").jsonPrimitive.content)
+            assertEquals("AQID", body.getValue("depositReceiptBase64").jsonPrimitive.content)
+            assertEquals("image/png", body.getValue("depositReceiptContentType").jsonPrimitive.content)
+            respond(
+                content = """{"id":"appointment","trackingCode":"ABC"}""",
+                status = HttpStatusCode.Created,
+                headers = headersOf(HttpHeaders.ContentType, "application/json"),
+            )
+        }
+
+        val input = BookingInput(
+            businessId = "business",
+            branchId = "branch",
+            serviceIds = listOf("service"),
+            startsAt = "2026-12-20T14:00:00+03:30",
+            termsAccepted = true,
+            depositTrackingCode = "123",
+            depositReceiptBase64 = "AQID",
+            depositReceiptContentType = "image/png",
+        )
+        assertEquals("ABC", BookingRepositoryImpl(api).createAppointment(input).getOrThrow().trackingCode)
     }
 
     @Test

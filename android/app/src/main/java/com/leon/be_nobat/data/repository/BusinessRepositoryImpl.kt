@@ -21,7 +21,8 @@ class BusinessRepositoryImpl(
 ) : BusinessRepository {
     override suspend fun listBusinesses(
         q: String?, city: String?, category: String?, page: Int, pageSize: Int,
-    ): Result<ApiPage<Business>> = api.listBusinesses(q, city, category, page, pageSize)
+        lat: Double?, lng: Double?, maxDistanceKm: Double?,
+    ): Result<ApiPage<Business>> = api.listBusinesses(q, city, category, page, pageSize, lat, lng, maxDistanceKm)
 
     override suspend fun getBusiness(id: String): Result<BusinessDetail> = api.getBusiness(id)
 

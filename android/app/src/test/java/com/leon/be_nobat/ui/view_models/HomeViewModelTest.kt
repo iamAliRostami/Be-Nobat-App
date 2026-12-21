@@ -60,7 +60,7 @@ class HomeViewModelTest {
         val b3 = Business(id = "biz-3", name = "مرکز سوم")
 
         val fakeBusinessRepo = object : BusinessRepository {
-            override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int): Result<ApiPage<Business>> =
+            override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int, lat: Double?, lng: Double?, maxDistanceKm: Double?): Result<ApiPage<Business>> =
                 Result.success(ApiPage(listOf(b1, b2, b3), 1, 10, 3))
             override suspend fun getBusiness(id: String): Result<BusinessDetail> = TODO()
             override suspend fun listBusinessReviews(id: String, page: Int, pageSize: Int): Result<ApiPage<PublicReview>> = TODO()
@@ -100,7 +100,7 @@ class HomeViewModelTest {
         val slot = Slot(resourceId = "res-1", resourceName = "علی", startsAt = "2099-01-01T18:00:00", endsAt = "2099-01-01T18:30:00")
 
         val fakeBusinessRepo = object : BusinessRepository {
-            override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int): Result<ApiPage<Business>> =
+            override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int, lat: Double?, lng: Double?, maxDistanceKm: Double?): Result<ApiPage<Business>> =
                 Result.success(ApiPage(listOf(b1), 1, 10, 1))
             override suspend fun getBusiness(id: String): Result<BusinessDetail> = TODO()
             override suspend fun listBusinessReviews(id: String, page: Int, pageSize: Int): Result<ApiPage<PublicReview>> = TODO()
@@ -165,7 +165,7 @@ class HomeViewModelTest {
         val slot2 = Slot(startsAt = "2099-01-01T11:00:00")
 
         val fakeBusinessRepo = object : BusinessRepository {
-            override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int) =
+            override suspend fun listBusinesses(q: String?, city: String?, category: String?, page: Int, pageSize: Int, lat: Double?, lng: Double?, maxDistanceKm: Double?) =
                 Result.success(ApiPage(listOf(b1, b2), 1, 10, 2))
             override suspend fun getBusiness(id: String) = TODO()
             override suspend fun listBusinessReviews(id: String, page: Int, pageSize: Int) = TODO()

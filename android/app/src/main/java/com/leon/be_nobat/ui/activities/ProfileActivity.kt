@@ -105,6 +105,11 @@ class ProfileActivity : BaseActivity() {
             viewModel.deleteAvatar()
         }
 
+        com.leon.be_nobat.helpers.PhonePasteHelper.attach(
+            findViewById(R.id.tilPhone),
+            findViewById(R.id.etPhone),
+        )
+
         findViewById<com.google.android.material.button.MaterialButton>(R.id.btnSaveProfile).setOnClickListener {
             val name = findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etDisplayName).text.toString()
             val phone = findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPhone).text.toString()
@@ -587,6 +592,10 @@ class ProfileActivity : BaseActivity() {
         val spCategory = dialogView.findViewById<Spinner>(R.id.spReqCategory)
         val etCity = dialogView.findViewById<TextInputEditText>(R.id.etReqCity)
         val etPhone = dialogView.findViewById<TextInputEditText>(R.id.etReqContactPhone)
+        com.leon.be_nobat.helpers.PhonePasteHelper.attach(
+            dialogView.findViewById(R.id.tilReqContactPhone),
+            etPhone,
+        )
         val etBranch = dialogView.findViewById<TextInputEditText>(R.id.etReqFirstBranchName)
         val etAddress = dialogView.findViewById<TextInputEditText>(R.id.etReqFirstBranchAddress)
         val etDesc = dialogView.findViewById<TextInputEditText>(R.id.etReqDescription)

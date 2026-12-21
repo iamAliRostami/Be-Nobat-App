@@ -29,6 +29,7 @@ object PersianDatePickerDialog {
         context: Context,
         initialIsoDate: String? = null,
         minIsoDate: String? = null,
+        maxIsoDate: String? = null,
         onDateSelected: (isoDate: String, jalaliDate: JalaliDate) -> Unit,
     ) {
         val today = JalaliDateHelper.getTodayJalali()
@@ -112,11 +113,12 @@ object PersianDatePickerDialog {
                 val isToday = (jd.year == today.year && jd.month == today.month && jd.day == today.day)
 
                 var isEnabled = true
-                if (!minIsoDate.isNullOrBlank()) {
-                    val cellIso = jd.toIsoDate()
-                    if (cellIso < minIsoDate) {
-                        isEnabled = false
-                    }
+                val cellIso = jd.toIsoDate()
+                if (!minIsoDate.isNullOrBlank() && cellIso < minIsoDate) {
+                    isEnabled = false
+                }
+                if (!maxIsoDate.isNullOrBlank() && cellIso > maxIsoDate) {
+                    isEnabled = false
                 }
 
                 cells.add(DayCell(d, jd, isSelected, isToday, isEnabled))

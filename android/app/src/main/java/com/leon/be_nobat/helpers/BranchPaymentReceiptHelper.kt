@@ -3,6 +3,7 @@ package com.leon.be_nobat.helpers
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.util.Base64
 import android.view.LayoutInflater
@@ -29,8 +30,16 @@ import com.leon.be_nobat.domain.model.ManagementBranch
 import com.leon.be_nobat.domain.model.PlatformPricing
 import com.leon.be_nobat.domain.model.ReceiptUploadInput
 import com.leon.be_nobat.domain.repository.ManagementRepository
+import coil.imageLoader
 import coil.load
+import coil.request.ImageRequest
+import coil.request.SuccessResult
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 
 object BranchPaymentReceiptHelper {
@@ -246,11 +255,15 @@ object BranchPaymentReceiptHelper {
         cardBranchPlan12M.setOnClickListener { updateSelection(12) }
 
         var selectedBase64: String? = null
-        var selectedContentType = "image/jpeg"
+        val selectedContentType = "image/jpeg"
+        var imageJob: Job? = null
 
         val dialog = MaterialAlertDialogBuilder(activity)
             .setView(dialogView)
-            .setOnDismissListener { onDismiss() }
+            .setOnDismissListener {
+                imageJob?.cancel()
+                onDismiss()
+            }
             .create()
 
         // Load Platform Pricing
@@ -307,7 +320,7 @@ object BranchPaymentReceiptHelper {
                 val ibanStr = pricing.iban.trim()
                 if (ibanStr.isNotBlank()) {
                     layoutIban.isVisible = true
-                    tvIban.text = activity.getString(R.string.business_request_bank_iban_label, ibanStr, pricing.accountHolder)
+                    tvIban.text = activity.getString(R.string.business_request_bank_iban_label, ibanStr)
                     btnCopyIban.setOnClickListener {
                         DeepLinkHelper.copyToClipboard(activity, ibanStr)
                         Toast.makeText(activity, R.string.link_copied_success, Toast.LENGTH_SHORT).show()
@@ -336,30 +349,36 @@ object BranchPaymentReceiptHelper {
 
         // Handle image selection callback from activity launcher
         onSelectedUriCallbackSetter { uri ->
-            try {
-                activity.contentResolver.openInputStream(uri)?.use { stream ->
-                    val bmp = BitmapFactory.decodeStream(stream)
-                    if (bmp != null) {
-                        val maxDim = 1200
-                        val scaled = if (bmp.width > maxDim || bmp.height > maxDim) {
-                            val ratio = bmp.width.toFloat() / bmp.height.toFloat()
-                            val (w, h) = if (ratio > 1) maxDim to (maxDim / ratio).toInt() else (maxDim * ratio).toInt() to maxDim
-                            Bitmap.createScaledBitmap(bmp, w, h, true)
-                        } else bmp
-
-                        val baos = ByteArrayOutputStream()
-                        scaled.compress(Bitmap.CompressFormat.JPEG, 85, baos)
-                        val bytes = baos.toByteArray()
-                        selectedBase64 = Base64.encodeToString(bytes, Base64.NO_WRAP)
-                        selectedContentType = "image/jpeg"
-
-                        ivReceiptPreview.setImageBitmap(scaled)
-                        cardReceiptPreview.isVisible = true
-                        btnSelectReceiptImage.text = activity.getString(R.string.business_request_receipt_change_btn)
+            imageJob?.cancel()
+            imageJob = activity.lifecycleScope.launch {
+                btnSubmitReceipt.isEnabled = false
+                try {
+                    val request = ImageRequest.Builder(activity)
+                        .data(uri)
+                        .size(1200)
+                        .allowHardware(false)
+                        .build()
+                    val image = activity.imageLoader.execute(request) as? SuccessResult
+                    val bitmap = (image?.drawable as? BitmapDrawable)?.bitmap
+                    if (bitmap == null) {
+                        Toast.makeText(activity, R.string.error_generic, Toast.LENGTH_SHORT).show()
+                        return@launch
                     }
+                    selectedBase64 = withContext(Dispatchers.IO) {
+                        val output = ByteArrayOutputStream()
+                        check(bitmap.compress(Bitmap.CompressFormat.JPEG, 85, output))
+                        Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+                    }
+                    ivReceiptPreview.setImageBitmap(bitmap)
+                    cardReceiptPreview.isVisible = true
+                    btnSelectReceiptImage.text = activity.getString(R.string.business_request_receipt_change_btn)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    Toast.makeText(activity, R.string.error_generic, Toast.LENGTH_SHORT).show()
+                } finally {
+                    if (isActive) btnSubmitReceipt.isEnabled = true
                 }
-            } catch (e: Exception) {
-                Toast.makeText(activity, "خطا در بارگذاری تصویر: ${e.message}", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -368,7 +387,10 @@ object BranchPaymentReceiptHelper {
         }
 
         btnRemoveReceiptImage.setOnClickListener {
+            imageJob?.cancel()
+            btnSubmitReceipt.isEnabled = true
             selectedBase64 = null
+            ivReceiptPreview.setImageDrawable(null)
             cardReceiptPreview.isVisible = false
             btnSelectReceiptImage.text = activity.getString(R.string.business_request_receipt_upload_btn)
         }
@@ -391,6 +413,8 @@ object BranchPaymentReceiptHelper {
             pbUploading.isVisible = true
             btnSubmitReceipt.isEnabled = false
             btnCancelReceipt.isEnabled = false
+            btnSelectReceiptImage.isEnabled = false
+            btnRemoveReceiptImage.isEnabled = false
 
             val tracking = etTrackingCode.text?.toString()?.trim()
             val input = ReceiptUploadInput(
@@ -412,6 +436,8 @@ object BranchPaymentReceiptHelper {
                     pbUploading.isVisible = false
                     btnSubmitReceipt.isEnabled = true
                     btnCancelReceipt.isEnabled = true
+                    btnSelectReceiptImage.isEnabled = true
+                    btnRemoveReceiptImage.isEnabled = true
                     Toast.makeText(activity, err.message ?: "خطا در ارسال فیش", Toast.LENGTH_LONG).show()
                 }
             }

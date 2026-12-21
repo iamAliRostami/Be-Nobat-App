@@ -1,5 +1,11 @@
 package com.leon.be_nobat.di.module
 
+import io.ktor.client.call.body
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.http.contentType
+import kotlinx.serialization.json.put
+
 import com.leon.be_nobat.data.demo.*
 import android.util.Log
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
@@ -376,10 +382,29 @@ val networkModule = module {
     }
     single {
         val tokenManager = get<TokenManager>()
+        val httpClient = get<HttpClient>()
         BeNobatApiClient(
-            client = get(),
+            client = httpClient,
             baseUrl = BeNobatApiConfig.apiBaseUrl,
             tokenProvider = { withContext(Dispatchers.IO) { tokenManager.userToken.first() } },
+            refreshSession = {
+                withContext(Dispatchers.IO) {
+                    val refresh = tokenManager.refreshToken.first() ?: return@withContext null
+                    val response = httpClient.post("${BeNobatApiConfig.apiBaseUrl}/auth/refresh") {
+                        contentType(io.ktor.http.ContentType.Application.Json)
+                        setBody(kotlinx.serialization.json.buildJsonObject {
+                            put("refreshToken", refresh)
+                        })
+                    }
+                    if (response.status.value in 200..299) {
+                        val session = response.body<com.leon.be_nobat.domain.model.MobileSession>()
+                        tokenManager.save(session)
+                        session.accessToken
+                    } else {
+                        null
+                    }
+                }
+            },
         )
     }
 }

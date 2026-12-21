@@ -106,6 +106,8 @@ class AdminBranchEditActivity : BaseActivity() {
 
     private lateinit var weeklyHoursEditor: WeeklyHoursEditor
     private lateinit var cancellationEditor: com.leon.be_nobat.helpers.CancellationNoticeEditor
+    private lateinit var tilBranchMaxAdvanceDays: TextInputLayout
+    private lateinit var etBranchMaxAdvanceDays: TextInputEditText
     private lateinit var cardBranchDetails: View
     private lateinit var switchBranchActive: MaterialSwitch
     private lateinit var tvBranchId: TextView
@@ -165,6 +167,7 @@ class AdminBranchEditActivity : BaseActivity() {
         etDepositAccountHolder = findViewById(R.id.etDepositAccountHolder)
 
         etBranchPhone = findViewById(R.id.etBranchPhone)
+        com.leon.be_nobat.helpers.PhonePasteHelper.attach(findViewById(R.id.tilBranchPhone), etBranchPhone)
         tilBranchInstagram = findViewById(R.id.tilBranchInstagram)
         etBranchInstagram = findViewById(R.id.etBranchInstagram)
         tilBranchTelegram = findViewById(R.id.tilBranchTelegram)
@@ -189,7 +192,26 @@ class AdminBranchEditActivity : BaseActivity() {
         weeklyHoursEditor = findViewById(R.id.weeklyHoursEditor)
         cancellationEditor = com.leon.be_nobat.helpers.CancellationNoticeEditor(this)
         cancellationEditor.setValue(null)
-        (weeklyHoursEditor.parent as android.widget.LinearLayout).addView(cancellationEditor, 0)
+        val scheduleParent = weeklyHoursEditor.parent as android.widget.LinearLayout
+        scheduleParent.addView(cancellationEditor, 0)
+
+        etBranchMaxAdvanceDays = TextInputEditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            filters = arrayOf(android.text.InputFilter.LengthFilter(3))
+        }
+        tilBranchMaxAdvanceDays = TextInputLayout(this).apply {
+            hint = getString(R.string.max_advance_days_label)
+            helperText = getString(R.string.max_advance_days_branch_hint)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply {
+                topMargin = (12 * resources.displayMetrics.density).toInt()
+                bottomMargin = (12 * resources.displayMetrics.density).toInt()
+            }
+            addView(etBranchMaxAdvanceDays)
+        }
+        scheduleParent.addView(tilBranchMaxAdvanceDays, 1)
         cardBranchDetails = findViewById(R.id.cardBranchDetails)
         switchBranchActive = findViewById(R.id.switchBranchActive)
         tvBranchId = findViewById(R.id.tvBranchId)
@@ -407,6 +429,7 @@ class AdminBranchEditActivity : BaseActivity() {
         managementRepository.getBranch(branchId).onSuccess { branch ->
             existingBranch = branch
             cancellationEditor.setValue(branch.cancellationNoticeMinutes)
+            etBranchMaxAdvanceDays.setText(branch.maxAdvanceDays?.toString().orEmpty())
             etBranchName.setText(branch.name)
             etBranchAddress.setText(branch.address)
             branch.depositPercentage?.let { etDepositPercentage.setText(it.toInt().toString()) }
@@ -598,6 +621,19 @@ class AdminBranchEditActivity : BaseActivity() {
         val aparat = etBranchAparat.text?.toString()?.trim()?.takeIf { it.isNotBlank() }
         val website = etBranchWebsite.text?.toString()?.trim()?.takeIf { it.isNotBlank() }
 
+        val maxAdvanceRaw = etBranchMaxAdvanceDays.text?.toString()?.trim()
+        val maxAdvanceDays: Int? = if (maxAdvanceRaw.isNullOrEmpty()) {
+            null
+        } else {
+            val parsed = maxAdvanceRaw.toIntOrNull()
+            if (parsed == null || parsed !in 1..365) {
+                tilBranchMaxAdvanceDays.error = getString(R.string.error_max_advance_days_range)
+                return
+            }
+            parsed
+        }
+        tilBranchMaxAdvanceDays.error = null
+
         val input = ManagementBranchInput(
             businessId = businessId,
             name = name,
@@ -607,6 +643,7 @@ class AdminBranchEditActivity : BaseActivity() {
             closeHour = existingBranch?.closeHour ?: 20,
             weeklyHours = hours,
             cancellationNoticeMinutes = cancellationEditor.value,
+            maxAdvanceDays = maxAdvanceDays,
             depositPercentage = depositPct,
             depositCardNumber = depositCard,
             depositIban = depositIban,

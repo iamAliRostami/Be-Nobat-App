@@ -39,6 +39,11 @@ class LoginActivity : BaseActivity(), View.OnClickListener {
             (findViewById<MaterialButton>(R.id.btnGuest).parent as android.widget.LinearLayout).addView(demoButton)
         }
         setToolbarTitle(true) // hide toolbar (login has its own header)
+        com.leon.be_nobat.helpers.PhonePasteHelper.attach(
+            identityInput,
+            findViewById<TextInputEditText>(R.id.etIdentity),
+            allowNonMobileFallback = true,
+        )
         findViewById<View>(R.id.btnThemeToggle).setOnClickListener(this)
         findViewById<MaterialButton>(R.id.btnLanguage).setOnClickListener(this)
         findViewById<MaterialButton>(R.id.btnGuest).setOnClickListener(this)

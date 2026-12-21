@@ -1,5 +1,6 @@
 package com.leon.be_nobat.helpers
 
+import java.text.ParsePosition
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -180,37 +181,35 @@ object JalaliDateHelper {
 
     private val TEHRAN_ZONE = java.util.TimeZone.getTimeZone("Asia/Tehran")
 
+    private val isoPattern = Regex("""(\d{4}-\d{2}-\d{2})(?:T(\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?(Z|[+-]\d{2}(?::?\d{2})?)?)?""")
+
     fun parseIsoToCalendar(iso: String?): Calendar? {
-        if (iso.isNullOrBlank()) return null
-        return try {
-            val clean = iso.trim()
-            val formats = arrayOf(
-                "yyyy-MM-dd'T'HH:mm:ss.SSSSSSSX",
-                "yyyy-MM-dd'T'HH:mm:ss.SSSX",
-                "yyyy-MM-dd'T'HH:mm:ssX",
-                "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'",
-                "yyyy-MM-dd'T'HH:mm:ss'Z'",
-                "yyyy-MM-dd'T'HH:mm:ss",
-                "yyyy-MM-dd"
-            )
-            for (fmt in formats) {
-                try {
-                    val sdf = SimpleDateFormat(fmt, Locale.US)
-                    if (fmt.contains("X") || fmt.contains("'Z'")) {
-                        sdf.timeZone = TimeZone.getTimeZone("UTC")
-                    } else {
-                        sdf.timeZone = TEHRAN_ZONE
-                    }
-                    val date = sdf.parse(clean)
-                    if (date != null) {
-                        return Calendar.getInstance(TEHRAN_ZONE).apply { time = date }
-                    }
-                } catch (_: Exception) {}
-            }
-            null
-        } catch (_: Exception) {
-            null
+        val match = isoPattern.matchEntire(iso?.trim().orEmpty()) ?: return null
+        val (date, time, fraction, offset) = match.destructured
+        val pattern = when {
+            time.isEmpty() -> "yyyy-MM-dd"
+            offset.isEmpty() -> "yyyy-MM-dd'T'HH:mm:ss.SSS"
+            else -> "yyyy-MM-dd'T'HH:mm:ss.SSSZ"
         }
+        val value = if (time.isEmpty()) {
+            date
+        } else {
+            val millis = fraction.take(3).padEnd(3, '0')
+            val zone = when (offset) {
+                "" -> ""
+                "Z" -> "+0000"
+                else -> offset.replace(":", "").padEnd(5, '0')
+            }
+            "${date}T$time.$millis$zone"
+        }
+        val formatter = SimpleDateFormat(pattern, Locale.US).apply {
+            isLenient = false
+            timeZone = TEHRAN_ZONE
+        }
+        val position = ParsePosition(0)
+        val parsed = formatter.parse(value, position) ?: return null
+        if (position.index != value.length) return null
+        return Calendar.getInstance(TEHRAN_ZONE).apply { this.time = parsed }
     }
 
     fun formatIsoToJalali(isoDate: String?): String {

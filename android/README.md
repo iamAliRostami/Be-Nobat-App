@@ -22,6 +22,10 @@ The debug build connects to PocketBase at `http://10.0.2.2:8090`. The authentica
 `/api/collections/users/auth-with-password`. Replace the placeholder release URL in
 `app/build.gradle.kts` before publishing.
 
+## Booking and calendar
+
+The booking screen loads availability for the current selection and holds one confirmation in flight. Receipt images up to 5 MB are sent with the booking. The calendar displays appointment timestamps in Tehran time, including timestamps returned with an explicit UTC offset.
+
 ## Build
 
 ```bash
@@ -30,7 +34,7 @@ The debug build connects to PocketBase at `http://10.0.2.2:8090`. The authentica
 ```
 
 The project requires the Gradle version declared by `gradle/wrapper/gradle-wrapper.properties` and
-an Android SDK compatible with the configured compile SDK.
+an Android SDK compatible with the configured compile SDK. Core library desugaring provides the app's date and time APIs on Android 7.
 
 ## Language selection
 

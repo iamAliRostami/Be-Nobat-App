@@ -63,5 +63,8 @@ class BookingRepositoryImpl(
         put("termsAccepted", input.termsAccepted)
         input.expectedPrice?.let { put("expectedPrice", it) }
         input.expectedDurationMinutes?.let { put("expectedDurationMinutes", it) }
+        input.depositTrackingCode?.let { put("depositTrackingCode", it) }
+        input.depositReceiptBase64?.let { put("depositReceiptBase64", it) }
+        input.depositReceiptContentType?.let { put("depositReceiptContentType", it) }
     }
 }

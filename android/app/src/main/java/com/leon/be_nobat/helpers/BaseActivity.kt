@@ -98,7 +98,7 @@ abstract class BaseActivity : AppCompatActivity() {
         toolbar = findViewById(R.id.baseToolbar)
         setSupportActionBar(toolbar)
 
-        findViewById<View?>(R.id.bottomNav)?.let { nav ->
+        container.findViewById<View?>(R.id.bottomNav)?.let { nav ->
             ViewCompat.setOnApplyWindowInsetsListener(nav) { v, insets ->
                 val navBars = insets.getInsets(WindowInsetsCompat.Type.navigationBars())
                 val extraPadding = (6 * resources.displayMetrics.density).toInt()
@@ -887,6 +887,7 @@ abstract class BaseActivity : AppCompatActivity() {
         val tvErrorTitle = findViewById<android.widget.TextView>(R.id.tvErrorTitle)
         val tvError = findViewById<android.widget.TextView>(R.id.tvError)
         val ivErrorIcon = findViewById<android.widget.ImageView>(R.id.ivErrorIcon)
+        val btnErrorAction = findViewById<android.widget.Button>(R.id.btnErrorAction)
 
         val errorMsg = when (error) {
             is Throwable -> error.message
@@ -902,13 +903,18 @@ abstract class BaseActivity : AppCompatActivity() {
 
             if (formatted.isAuthError) {
                 ivErrorIcon?.setImageResource(R.drawable.ic_person)
-                cardError.setOnClickListener {
-                    val intent = Intent(this, LoginActivity::class.java).apply {
-                        putExtra(LoginActivity.EXTRA_RETURN_TARGET, this@BaseActivity::class.java.name)
-                    }
-                    startActivity(intent)
+                val logoutAction = View.OnClickListener {
+                    com.leon.be_nobat.ui.activities.auth.LogoutHelper.logoutAndRestart(this@BaseActivity)
                 }
+                btnErrorAction?.apply {
+                    setText(R.string.action_login_again)
+                    visibility = View.VISIBLE
+                    setOnClickListener(logoutAction)
+                }
+                cardError.setOnClickListener(logoutAction)
             } else {
+                btnErrorAction?.visibility = View.GONE
+                btnErrorAction?.setOnClickListener(null)
                 ivErrorIcon?.setImageResource(if (formatted.isConnectionError) R.drawable.ic_wifi_off else R.drawable.ic_refresh)
                 if (onRetry != null) {
                     cardError.setOnClickListener { onRetry() }
@@ -917,6 +923,7 @@ abstract class BaseActivity : AppCompatActivity() {
                 }
             }
         } else {
+            btnErrorAction?.visibility = View.GONE
             cardError.visibility = View.GONE
         }
     }

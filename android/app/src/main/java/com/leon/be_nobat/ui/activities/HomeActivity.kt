@@ -61,6 +61,23 @@ class HomeActivity : BaseActivity() {
     private lateinit var searchInput: TextInputEditText
     private lateinit var btnClearCategory: MaterialButton
     private lateinit var tvActiveCategoryFilter: TextView
+    private lateinit var btnLocationSearch: MaterialButton
+    private lateinit var layoutActiveLocationFilter: View
+    private lateinit var tvActiveLocationFilter: TextView
+    private lateinit var btnClearLocationFilter: MaterialButton
+    private var pendingGpsRadiusKm: Double? = null
+
+    private val locationPermissionLauncher = registerForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[android.Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+            grants[android.Manifest.permission.ACCESS_COARSE_LOCATION] == true
+        if (granted) {
+            fetchCurrentLocationAndApply(pendingGpsRadiusKm)
+        } else {
+            showToast(getString(R.string.nearby_permission_denied), isLong = true)
+        }
+    }
     private var btnHeroAction: MaterialButton? = null
 
     private var todaySlotsDialog: BottomSheetDialog? = null
@@ -82,6 +99,17 @@ class HomeActivity : BaseActivity() {
         searchInput = homeHeader.findViewById(R.id.searchInput)
         btnClearCategory = homeHeader.findViewById(R.id.btnClearCategory)
         tvActiveCategoryFilter = homeHeader.findViewById(R.id.tvActiveCategoryFilter)
+        btnLocationSearch = homeHeader.findViewById(R.id.btnLocationSearch)
+        layoutActiveLocationFilter = homeHeader.findViewById(R.id.layoutActiveLocationFilter)
+        tvActiveLocationFilter = homeHeader.findViewById(R.id.tvActiveLocationFilter)
+        btnClearLocationFilter = homeHeader.findViewById(R.id.btnClearLocationFilter)
+
+        btnLocationSearch.setOnClickListener {
+            showLocationSearchDialog()
+        }
+        btnClearLocationFilter.setOnClickListener {
+            viewModel.clearLocationFilter()
+        }
 
         homeHeader.findViewById<MaterialButton>(R.id.btnFilterSort).setOnClickListener {
             showFilterSortDialog()
@@ -418,6 +446,166 @@ class HomeActivity : BaseActivity() {
         }
     }
 
+    private fun showLocationSearchDialog() {
+        val state = viewModel.state.value
+        val radiusOptions: List<Pair<Double?, String>> = listOf(
+            null to getString(R.string.nearby_radius_all),
+            2.0 to getString(R.string.nearby_radius_km, 2),
+            5.0 to getString(R.string.nearby_radius_km, 5),
+            10.0 to getString(R.string.nearby_radius_km, 10),
+            20.0 to getString(R.string.nearby_radius_km, 20),
+        )
+        var selectedRadius = state.maxDistanceKm
+
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val container = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, pad / 2)
+        }
+
+        val radiusTitle = TextView(this).apply {
+            text = getString(R.string.nearby_radius_label)
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall)
+        }
+        container.addView(radiusTitle)
+
+        val radioGroup = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.VERTICAL
+        }
+        radiusOptions.forEachIndexed { idx, (value, label) ->
+            val rb = android.widget.RadioButton(this).apply {
+                id = View.generateViewId()
+                text = label
+                isChecked = (value == selectedRadius)
+                setOnCheckedChangeListener { _, checked ->
+                    if (checked) selectedRadius = value
+                }
+            }
+            radioGroup.addView(rb)
+            if (idx == 0 && selectedRadius == null) rb.isChecked = true
+        }
+        container.addView(radioGroup)
+
+        var dialog: androidx.appcompat.app.AlertDialog? = null
+
+        val btnGps = MaterialButton(this).apply {
+            text = getString(R.string.nearby_use_gps)
+            setIconResource(R.drawable.ic_map_pin)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = pad / 2 }
+            setOnClickListener {
+                dialog?.dismiss()
+                requestCurrentLocationForSearch(selectedRadius)
+            }
+        }
+        container.addView(btnGps)
+
+        val btnMap = MaterialButton(this, null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            text = getString(R.string.nearby_pick_on_map)
+            setIconResource(R.drawable.ic_map_pin)
+            layoutParams = android.widget.LinearLayout.LayoutParams(
+                android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                android.widget.LinearLayout.LayoutParams.WRAP_CONTENT,
+            ).apply { topMargin = pad / 3 }
+            setOnClickListener {
+                dialog?.dismiss()
+                com.leon.be_nobat.helpers.MapHelper.showLocationPicker(
+                    this@HomeActivity,
+                    state.locationLat,
+                    state.locationLng,
+                ) { lat, lng ->
+                    viewModel.setLocationFilter(
+                        lat = lat,
+                        lng = lng,
+                        label = getString(R.string.nearby_map_location_label),
+                        maxDistanceKm = selectedRadius,
+                    )
+                }
+            }
+        }
+        container.addView(btnMap)
+
+        val builder = MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.nearby_search_title)
+            .setView(container)
+            .setNegativeButton(R.string.action_close, null)
+        if (state.locationLat != null) {
+            builder.setNeutralButton(R.string.nearby_clear) { _, _ ->
+                viewModel.clearLocationFilter()
+            }
+        }
+        dialog = builder.create()
+        dialog.show()
+    }
+
+    private fun requestCurrentLocationForSearch(radiusKm: Double?) {
+        val hasFine = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.ACCESS_FINE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val hasCoarse = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, android.Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (hasFine || hasCoarse) {
+            fetchCurrentLocationAndApply(radiusKm)
+        } else {
+            pendingGpsRadiusKm = radiusKm
+            locationPermissionLauncher.launch(
+                arrayOf(
+                    android.Manifest.permission.ACCESS_FINE_LOCATION,
+                    android.Manifest.permission.ACCESS_COARSE_LOCATION,
+                )
+            )
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun fetchCurrentLocationAndApply(radiusKm: Double?) {
+        val lm = getSystemService(android.content.Context.LOCATION_SERVICE) as? android.location.LocationManager
+        if (lm == null) {
+            showToast(getString(R.string.nearby_location_unavailable), isLong = true)
+            return
+        }
+        val providers = listOf(
+            android.location.LocationManager.GPS_PROVIDER,
+            android.location.LocationManager.NETWORK_PROVIDER,
+            android.location.LocationManager.PASSIVE_PROVIDER,
+        )
+        val best = providers.mapNotNull { p -> runCatching { lm.getLastKnownLocation(p) }.getOrNull() }
+            .maxByOrNull { it.time }
+        if (best != null) {
+            viewModel.setLocationFilter(
+                lat = best.latitude,
+                lng = best.longitude,
+                label = getString(R.string.nearby_current_location_label),
+                maxDistanceKm = radiusKm,
+            )
+            return
+        }
+        val activeProvider = providers.firstOrNull { p -> runCatching { lm.isProviderEnabled(p) }.getOrDefault(false) }
+        if (activeProvider == null) {
+            showToast(getString(R.string.nearby_location_unavailable), isLong = true)
+            return
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            lm.getCurrentLocation(activeProvider, null, mainExecutor) { loc ->
+                if (loc != null) {
+                    viewModel.setLocationFilter(
+                        lat = loc.latitude,
+                        lng = loc.longitude,
+                        label = getString(R.string.nearby_current_location_label),
+                        maxDistanceKm = radiusKm,
+                    )
+                } else {
+                    showToast(getString(R.string.nearby_location_unavailable), isLong = true)
+                }
+            }
+        } else {
+            showToast(getString(R.string.nearby_location_unavailable), isLong = true)
+        }
+    }
+
     private fun selectCategory(cat: String) {
         viewModel.updateCategory(cat)
         viewModel.refresh(initial = true)
@@ -613,6 +801,17 @@ class HomeActivity : BaseActivity() {
         } else {
             tvActiveCategoryFilter.isVisible = false
             btnClearCategory.isVisible = false
+        }
+
+        if (state.locationLat != null && state.locationLng != null) {
+            layoutActiveLocationFilter.isVisible = true
+            val baseLabel = state.locationLabel ?: getString(R.string.nearby_current_location_label)
+            val radiusSuffix = state.maxDistanceKm?.let {
+                " (${getString(R.string.nearby_radius_km, it.toInt())})"
+            }.orEmpty()
+            tvActiveLocationFilter.text = "$baseLabel$radiusSuffix"
+        } else {
+            layoutActiveLocationFilter.isVisible = false
         }
 
         if (lastCategory != state.category || lastServerCategories != state.categories) {

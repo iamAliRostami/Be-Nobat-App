@@ -34,9 +34,15 @@ import com.leon.be_nobat.helpers.toPersianDigits
 import com.leon.be_nobat.ui.adapters.simpleDiff
 import com.leon.be_nobat.ui.view_models.BookingUiState
 import com.leon.be_nobat.ui.view_models.BookingViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
+import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
@@ -61,21 +67,47 @@ class BookingActivity : BaseActivity() {
     private var slotsAdapter: SlotsAdapter? = null
     private var windowOffsetDays: Int = 0
     private var hasNavigatedToSuccess: Boolean = false
+    private var receiptJob: Job? = null
+    private var lastBranchNames = emptyList<String>()
+    private var lastRenderedDate: String? = null
+    private var lastSlotSource: Pair<List<Slot>, String?>? = null
+    private var renderedSlots = emptyList<Slot>()
     private val pickDepositReceiptLauncher = registerForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) {
-            lifecycleScope.launch {
+            receiptJob?.cancel()
+            val branchId = viewModel.state.value.branchId
+            receiptJob = lifecycleScope.launch {
                 try {
-                    val bytes = contentResolver.openInputStream(uri)?.use { it.readBytes() }
-                    if (bytes != null) {
-                        val base64 = android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)
-                        val mimeType = contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
-                        val fileName = uri.lastPathSegment ?: "receipt.jpg"
-                        viewModel.setDepositReceipt(base64, mimeType, fileName)
+                    val receipt = withContext(Dispatchers.IO) {
+                        val limit = 5 * 1024 * 1024
+                        val output = ByteArrayOutputStream()
+                        val stream = contentResolver.openInputStream(uri) ?: throw IOException("Missing receipt")
+                        stream.use { input ->
+                            val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                            while (true) {
+                                val count = input.read(buffer, 0, minOf(buffer.size, limit - output.size() + 1))
+                                if (count < 0) break
+                                if (output.size() + count > limit) return@withContext null
+                                output.write(buffer, 0, count)
+                            }
+                        }
+                        if (output.size() == 0) throw IOException("Empty receipt")
+                        val encoded = android.util.Base64.encodeToString(output.toByteArray(), android.util.Base64.NO_WRAP)
+                        val type = contentResolver.getType(uri)?.takeIf { it.startsWith("image/") } ?: "image/jpeg"
+                        encoded to type
                     }
-                } catch (e: Exception) {
-                    showToast("خطا در بارگذاری تصویر فیش واریز")
+                    if (viewModel.state.value.branchId != branchId) return@launch
+                    if (receipt == null) {
+                        showToast(getString(R.string.booking_receipt_size_error))
+                    } else {
+                        viewModel.setDepositReceipt(receipt.first, receipt.second, uri.lastPathSegment ?: "receipt.jpg")
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    showToast(getString(R.string.error_generic))
                 }
             }
         }
@@ -123,10 +155,7 @@ class BookingActivity : BaseActivity() {
         // Horizontal Date Strip setup (Step 2)
         dateStripAdapter = DateStripAdapter(
             getSelectedDate = { viewModel.state.value.date },
-            onSelect = { iso ->
-                viewModel.setDate(iso)
-                dateStripAdapter?.notifyDataSetChanged()
-            }
+            onSelect = viewModel::setDate
         )
         findViewById<RecyclerView>(R.id.rvDateStrip).apply {
             layoutManager = LinearLayoutManager(this@BookingActivity, LinearLayoutManager.HORIZONTAL, false)
@@ -141,8 +170,11 @@ class BookingActivity : BaseActivity() {
             }
         }
         findViewById<View>(R.id.btnNextWindow).setOnClickListener {
-            windowOffsetDays += 7
-            refreshDateStrip(windowOffsetDays)
+            val maxDays = effectiveMaxAdvanceDays()
+            if (windowOffsetDays + 14 <= maxDays) {
+                windowOffsetDays += 7
+                refreshDateStrip(windowOffsetDays)
+            }
         }
         findViewById<View>(R.id.btnPickCalendar).setOnClickListener {
             showStandardCalendar()
@@ -186,10 +218,13 @@ class BookingActivity : BaseActivity() {
         }
 
         // Pre-fill user phone if logged in
+        val tilPhone = findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.tilPhone)
+        val etPhone = findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPhone)
+        com.leon.be_nobat.helpers.PhonePasteHelper.attach(tilPhone, etPhone)
         lifecycleScope.launch {
             val phone = tokenManager.currentSession()?.user?.phoneNumber
             if (!phone.isNullOrBlank()) {
-                findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etPhone).setText(phone)
+                etPhone.setText(phone)
             }
         }
 
@@ -264,17 +299,32 @@ class BookingActivity : BaseActivity() {
         }
     }
 
+    private var lastMaxAdvanceDays: Int = 90
+
+    private fun effectiveMaxAdvanceDays(): Int {
+        val state = viewModel.state.value
+        return state.selectedBranch?.maxAdvanceDays ?: 90
+    }
+
+    private fun maxAdvanceIsoDate(): String {
+        val cal = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, effectiveMaxAdvanceDays()) }
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    }
+
     private fun refreshDateStrip(offset: Int) {
+        val maxDays = effectiveMaxAdvanceDays()
         val days = buildDayItems(offset)
         dateStripAdapter?.submitList(days)
         findViewById<View>(R.id.btnPrevWindow)?.isEnabled = offset > 0
+        findViewById<View>(R.id.btnNextWindow)?.isEnabled = (offset + 14) <= maxDays
     }
 
     private fun buildDayItems(startOffset: Int): List<BookingDayItem> {
         val items = mutableListOf<BookingDayItem>()
         val cal = Calendar.getInstance()
         val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
-        for (i in startOffset until (startOffset + 14)) {
+        val endExclusive = minOf(startOffset + 14, effectiveMaxAdvanceDays() + 1)
+        for (i in startOffset until endExclusive) {
             val c = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, i) }
             val iso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(c.time)
             val parts = iso.split("-").mapNotNull { it.toIntOrNull() }
@@ -307,7 +357,8 @@ class BookingActivity : BaseActivity() {
     private fun showStandardCalendar() {
         val currentIso = viewModel.state.value.date.ifBlank { null }
         val todayIso = JalaliDateHelper.getTodayIso()
-        PersianDatePickerDialog.show(this, initialIsoDate = currentIso, minIsoDate = todayIso) { iso, _ ->
+        val maxIso = maxAdvanceIsoDate()
+        PersianDatePickerDialog.show(this, initialIsoDate = currentIso, minIsoDate = todayIso, maxIsoDate = maxIso) { iso, _ ->
             val chosenCal = JalaliDateHelper.parseIsoToCalendar(iso)
             val todayCal = Calendar.getInstance()
             val diffMs = if (chosenCal != null) chosenCal.timeInMillis - todayCal.timeInMillis else 0L
@@ -328,6 +379,13 @@ class BookingActivity : BaseActivity() {
 
     private fun render(state: BookingUiState) {
         val isSuccess = state.bookedTrackingCode != null
+
+        val maxDays = state.selectedBranch?.maxAdvanceDays ?: 90
+        if (maxDays != lastMaxAdvanceDays) {
+            lastMaxAdvanceDays = maxDays
+            if (windowOffsetDays > maxDays) windowOffsetDays = 0
+            refreshDateStrip(windowOffsetDays)
+        }
 
         // Display error toast if present and clear it
         if (!state.error.isNullOrBlank()) {
@@ -355,10 +413,17 @@ class BookingActivity : BaseActivity() {
         val branchTv = findViewById<MaterialAutoCompleteTextView>(R.id.dropdownBranch)
         if (state.branches.isNotEmpty()) {
             val branchNames = state.branches.map { it.name }
-            branchTv.setSimpleItems(branchNames.toTypedArray())
+            if (branchNames != lastBranchNames) {
+                lastBranchNames = branchNames
+                branchTv.setSimpleItems(branchNames.toTypedArray())
+            }
             branchTv.setOnItemClickListener { _, _, pos, _ ->
                 val chosen = state.branches.getOrNull(pos)
-                chosen?.let { viewModel.selectBranch(it.id) }
+                if (chosen != null && chosen.id != state.branchId) {
+                    receiptJob?.cancel()
+                    findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etDepositTrackingCode)?.text?.clear()
+                    viewModel.selectBranch(chosen.id)
+                }
             }
             val currentBranch = state.branches.firstOrNull { it.id == state.branchId }
             if (currentBranch != null && branchTv.text.toString() != currentBranch.name) {
@@ -387,25 +452,31 @@ class BookingActivity : BaseActivity() {
         renderProviderDropdown(state)
 
         // Date selection display text & adapter refresh (Step 2)
-        findViewById<TextView>(R.id.tvSelectedDateDisplay).text =
-            JalaliDateHelper.formatIsoToJalaliDisplay(state.date)
-        dateStripAdapter?.notifyDataSetChanged()
+        val selectedDateDisplay = JalaliDateHelper.formatIsoToJalaliDisplay(state.date)
+        if (state.date != lastRenderedDate) {
+            lastRenderedDate = state.date
+            findViewById<TextView>(R.id.tvSelectedDateDisplay).text = selectedDateDisplay
+            dateStripAdapter?.notifyDataSetChanged()
+        }
 
         // Time slots grid (Step 2)
-        val rawSlots = state.slots?.slots ?: emptyList()
-        val filteredRaw = if (!state.selectedProviderId.isNullOrBlank()) {
-            rawSlots.filter { it.resourceId == state.selectedProviderId }
-        } else {
-            rawSlots
+        val rawSlots = state.slots?.slots.orEmpty()
+        val slotSource = rawSlots to state.selectedProviderId
+        if (slotSource != lastSlotSource) {
+            lastSlotSource = slotSource
+            val baseSlots = rawSlots
+                .filter { state.selectedProviderId == null || it.resourceId == state.selectedProviderId }
+                .groupBy { it.startsAt }
+                .map { (_, group) ->
+                    group.firstOrNull { it.isAvailable }
+                        ?: group.firstOrNull { it.status == "Booked" }
+                        ?: group.first()
+                }
+            renderedSlots = fillInactiveSlotGaps(baseSlots)
+            slotsAdapter?.submitList(renderedSlots)
         }
-        val baseSlots = filteredRaw.groupBy { it.startsAt }.map { (_, group) ->
-            group.firstOrNull { it.isAvailable }
-                ?: group.firstOrNull { it.status == "Booked" }
-                ?: group.first()
-        }.sortedBy { it.startsAt }
-        val slots = fillInactiveSlotGaps(baseSlots)
-        slotsAdapter?.submitList(slots)
-        findViewById<View>(R.id.progressSlots).isVisible = state.loadingSlots
+        val slots = renderedSlots
+        findViewById<View>(R.id.progressSlots).isVisible = state.loadingSlots || state.loadingProviders
         findViewById<View>(R.id.tvNoSlots).isVisible = (state.slots != null && slots.isEmpty() && !state.loadingSlots)
 
         val badge = findViewById<TextView>(R.id.tvSlotsCountBadge)
@@ -433,7 +504,6 @@ class BookingActivity : BaseActivity() {
         findViewById<TextView>(R.id.tvConfirmServices).text = state.selectedServices.joinToString(commaSep) { it.name }
         val currentProvider = state.providers.firstOrNull { it.id == state.selectedProviderId }
         findViewById<TextView>(R.id.tvConfirmSpecialist).text = currentProvider?.name ?: getString(R.string.any_provider)
-        val selectedDateDisplay = JalaliDateHelper.formatIsoToJalaliDisplay(state.date)
         val selectedTimeDisplay = state.selectedSlot?.let { JalaliDateHelper.formatIsoTime(it.startsAt) } ?: "—"
         val atSeparator = if (PersianUtils.isEnglishLocale()) "at" else "ساعت"
         findViewById<TextView>(R.id.tvConfirmTime).text = "$selectedDateDisplay • $atSeparator $selectedTimeDisplay"
@@ -845,19 +915,18 @@ class BookingActivity : BaseActivity() {
     private fun fillInactiveSlotGaps(slots: List<Slot>): List<Slot> {
         if (slots.size <= 1) return slots
         val stepMs = 30 * 60_000L
-        val ordered = slots.sortedBy {
-            JalaliDateHelper.parseIsoToCalendar(it.startsAt)?.timeInMillis ?: Long.MAX_VALUE
-        }
-        val firstCal = JalaliDateHelper.parseIsoToCalendar(ordered.first().startsAt) ?: return slots
+        val ordered = slots.map { it to JalaliDateHelper.parseIsoToCalendar(it.startsAt) }
+            .sortedBy { (_, calendar) -> calendar?.timeInMillis ?: Long.MAX_VALUE }
+        val firstCal = ordered.first().second ?: return slots.sortedBy { it.startsAt }
         val isoFmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", java.util.Locale.US).apply {
             timeZone = firstCal.timeZone
         }
-        val result = mutableListOf(ordered.first())
+        val result = mutableListOf(ordered.first().first)
         for (i in 1 until ordered.size) {
-            val prev = ordered[i - 1]
-            val next = ordered[i]
-            val prevMs = JalaliDateHelper.parseIsoToCalendar(prev.startsAt)?.timeInMillis
-            val nextMs = JalaliDateHelper.parseIsoToCalendar(next.startsAt)?.timeInMillis
+            val (prev, prevTime) = ordered[i - 1]
+            val (next, nextTime) = ordered[i]
+            val prevMs = prevTime?.timeInMillis
+            val nextMs = nextTime?.timeInMillis
             if (prevMs != null && nextMs != null && !prev.status.equals("Booked", ignoreCase = true)) {
                 var cursor = prevMs + stepMs
                 while (cursor < nextMs) {

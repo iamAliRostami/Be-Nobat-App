@@ -238,6 +238,25 @@
                         android:layout_height="wrap_content"
                         android:layout_marginTop="12dp" />
 
+                    <!-- Max Advance Booking Days -->
+                    <com.google.android.material.textfield.TextInputLayout
+                        android:id="@+id/tilMaxAdvanceDays"
+                        style="@style/Widget.BeNobat.TextInputLayout"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="12dp"
+                        android:hint="@string/max_advance_days_label"
+                        app:helperText="@string/max_advance_days_hint">
+
+                        <com.google.android.material.textfield.TextInputEditText
+                            android:id="@+id/etMaxAdvanceDays"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content"
+                            android:inputType="number"
+                            android:maxLength="3"
+                            android:text="90" />
+                    </com.google.android.material.textfield.TextInputLayout>
+
                     <!-- Requires Approval Switch -->
                     <LinearLayout
                         android:layout_width="match_parent"

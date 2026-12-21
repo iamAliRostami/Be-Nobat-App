@@ -175,10 +175,6 @@ class AdminHomeActivity : BaseActivity() {
             startActivity(Intent(this, AdminBranchesActivity::class.java))
         }
 
-        findViewById<android.view.View>(R.id.cardError)?.setOnClickListener {
-            viewModel.load()
-        }
-
         setupDoubleBackToExit(
             intercept = {
                 if (drawerLayout.isDrawerOpen(GravityCompat.START)) {
@@ -245,18 +241,7 @@ class AdminHomeActivity : BaseActivity() {
         swipeRefresh.isRefreshing = state.loading
         findViewById<android.widget.ProgressBar>(R.id.loadingProgress).isVisible = state.loading && state.dashboard == null
 
-        val cardError = findViewById<android.view.View>(R.id.cardError)
-        val tvErrorTitle = findViewById<android.widget.TextView>(R.id.tvErrorTitle)
-        val tvError = findViewById<android.widget.TextView>(R.id.tvError)
-
-        if (state.error != null) {
-            val formatted = com.leon.be_nobat.helpers.ErrorFormatter.resolve(this, state.error)
-            tvErrorTitle.text = formatted.title
-            tvError.text = formatted.description
-            cardError.isVisible = true
-        } else {
-            cardError.isVisible = false
-        }
+        renderAdminError(state.error) { viewModel.load() }
 
         lifecycleScope.launch {
             val canManage = state.context?.canManageBusiness ?: canManageBusiness()

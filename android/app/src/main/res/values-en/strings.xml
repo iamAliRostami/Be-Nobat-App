@@ -926,7 +926,7 @@
     <string name="business_request_extra_branch_address_hint">e.g. Tajrish Sq, Tandis Center</string>
     <string name="business_request_remove_branch">Remove Branch</string>
     <string name="business_request_pricing_base">Business registration fee (first branch): %s Toman</string>
-    <string name="business_request_pricing_extra">%d extra branch(es) fee: %s Toman</string>
+    <string name="business_request_pricing_extra">%1$d extra branch(es) fee: %2$s Toman</string>
     <string name="business_request_pricing_total">Total payable amount: %s Toman</string>
     <string name="business_request_bank_card_label">Card Number: %s</string>
     <string name="business_request_bank_iban_label">IBAN: %s</string>
@@ -987,4 +987,35 @@
     <string name="announcement_search_branches_hint">Search branch or business...</string>
     <string name="announcement_search_businesses_hint">Search business or city...</string>
     <string name="announcements_empty_state">No messages have been sent yet</string>
+    <string name="action_paste">Paste number</string>
+    <string name="paste_clipboard_empty">Clipboard is empty.</string>
+    <string name="paste_invalid_mobile">Copied text is not a valid mobile number.</string>
+    <string name="max_advance_days_label">Advance Booking Window (days from today)</string>
+    <string name="max_advance_days_hint">1 to 365 days (default: 90)</string>
+    <string name="max_advance_days_branch_hint">1 to 365 days (empty = inherit from business)</string>
+    <string name="error_max_advance_days_range">Booking window must be between 1 and 365 days.</string>
+    <string name="error_booking_outside_horizon_days">Booking is only available from today up to %1$d days ahead.</string>
+    <string name="nearby_search_title">Search by Location</string>
+    <string name="nearby_use_gps">Use Current Location (GPS)</string>
+    <string name="nearby_pick_on_map">Pick Location on Map</string>
+    <string name="nearby_radius_label">Maximum distance</string>
+    <string name="nearby_radius_all">Any distance</string>
+    <string name="nearby_radius_km">Within %1$d km</string>
+    <string name="nearby_current_location_label">Nearest to current location</string>
+    <string name="nearby_map_location_label">Nearest to map location</string>
+    <string name="nearby_clear">Clear</string>
+    <string name="nearby_permission_denied">Location permission is required to find nearby centers.</string>
+    <string name="nearby_location_unavailable">Unable to get current location. Please enable GPS or pick on the map.</string>
+    <string name="distance_km_format">%1$s km</string>
+    <string name="distance_m_format">%1$s m</string>
+    <string name="booking_receipt_size_error">The receipt image must be 5 MB or smaller.</string>
+    <string name="tab_users_password_resets">Password reset requests</string>
+    <string name="password_reset_unknown_user">Unknown user or guest</string>
+    <string name="password_reset_approve_btn">Approve and issue a temporary password</string>
+    <string name="password_reset_reject_btn">Reject request</string>
+    <string name="password_reset_status_pending">Pending review</string>
+    <string name="password_reset_status_resolved">Resolved</string>
+    <string name="password_reset_status_rejected">Rejected</string>
+    <string name="password_reset_rejected_msg">The password reset request was rejected.</string>
+    <string name="calendar_no_slots_or_appointments">No working hours or appointments are scheduled for this date.</string>
 </resources>

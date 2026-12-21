@@ -33,8 +33,7 @@ sealed interface LoginIdentifier {
 
         fun normalizeIranianMobileDigits(value: String): String =
             value.map(::toLatinDigit).joinToString("")
-                .replace(" ", "")
-                .replace("-", "")
+                .replace(Regex("[\\s\\-()\\u200E\\u200F\\u202A-\\u202E\\u2066-\\u2069]"), "")
                 .trim()
 
         fun parse(rawValue: String): Result<LoginIdentifier> {

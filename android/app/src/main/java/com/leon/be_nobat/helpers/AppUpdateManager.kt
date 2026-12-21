@@ -14,6 +14,7 @@ import android.view.View
 import android.widget.ProgressBar
 import android.widget.TextView
 import android.widget.Toast
+import androidx.annotation.RequiresApi
 import com.google.android.material.button.MaterialButton
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.leon.be_nobat.BuildConfig
@@ -271,6 +272,7 @@ object AppUpdateManager {
                                     activity = activity,
                                     versionName = plan.versionName.ifBlank { plan.versionCode.toString() },
                                     savedLocation = savedLocation,
+                                    isForceUpdate = plan.isForceUpdate,
                                 )
                             }
                         }
@@ -474,6 +476,7 @@ object AppUpdateManager {
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.Q)
     private fun saveToDownloadsMediaStore(
         context: Context,
         connection: HttpURLConnection,
@@ -536,17 +539,21 @@ object AppUpdateManager {
         onProgress: (Int) -> Unit,
     ) {
         connection.inputStream.use { input ->
-            val data = ByteArray(4096)
-            var total: Long = 0
+            val data = ByteArray(DEFAULT_BUFFER_SIZE)
+            var total = 0L
+            var lastProgress = if (fileLength > 0) 0 else -1
+            onProgress(lastProgress)
             var count: Int
             while (input.read(data).also { count = it } != -1) {
+                output.write(data, 0, count)
                 total += count
                 if (fileLength > 0) {
-                    onProgress((total * 100 / fileLength).toInt())
-                } else {
-                    onProgress(-1)
+                    val progress = (total * 100 / fileLength).coerceAtMost(100).toInt()
+                    if (progress != lastProgress) {
+                        onProgress(progress)
+                        lastProgress = progress
+                    }
                 }
-                output.write(data, 0, count)
             }
             output.flush()
         }
@@ -556,18 +563,20 @@ object AppUpdateManager {
         activity: Activity,
         versionName: String,
         savedLocation: String,
+        isForceUpdate: Boolean = false,
     ) {
         if (activity.isFinishing || activity.isDestroyed) return
 
-        MaterialAlertDialogBuilder(activity)
-            .setTitle("دانلود تکمیل شد")
+        val builder = MaterialAlertDialogBuilder(activity)
+            .setTitle("فایل به‌روزرسانی آماده نصب است")
             .setMessage(
-                "فایل نسخه $versionName با موفقیت دانلود شد و در مسیر زیر ذخیره گردید:\n\n" +
+                "توجه: فایل فقط دانلود شده و برنامه هنوز نصب نشده است!\n\n" +
+                    "فایل نصبی نسخه $versionName در مسیر زیر ذخیره شد:\n" +
                     "$savedLocation\n\n" +
-                    "لطفاً وارد مدیریت فایل (بخش دانلودها) شوید و روی فایل بزنید تا نصب شود.",
+                    "برای تکمیل به‌روزرسانی، دکمه «باز کردن دانلودها و نصب» را بزنید، سپس در لیست دانلودها روی فایل جدید بزنید و گزینه نصب (Install) را انتخاب کنید.",
             )
-            .setPositiveButton("متوجه شدم", null)
-            .setNeutralButton("باز کردن دانلودها") { _, _ ->
+            .setCancelable(!isForceUpdate)
+            .setPositiveButton("باز کردن دانلودها و نصب") { _, _ ->
                 try {
                     val intent = Intent(DownloadManager.ACTION_VIEW_DOWNLOADS).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -576,11 +585,16 @@ object AppUpdateManager {
                 } catch (_: Exception) {
                     Toast.makeText(
                         activity,
-                        "لطفاً از طریق فایل منیجر گوشی به پوشه دانلودها بروید.",
+                        "لطفاً از طریق فایل منیجر گوشی به پوشه دانلودها (Downloads) بروید و فایل APK را نصب کنید.",
                         Toast.LENGTH_LONG,
                     ).show()
                 }
             }
-            .show()
+
+        if (!isForceUpdate) {
+            builder.setNegativeButton("بعداً نصب می‌کنم", null)
+        }
+
+        builder.show()
     }
 }

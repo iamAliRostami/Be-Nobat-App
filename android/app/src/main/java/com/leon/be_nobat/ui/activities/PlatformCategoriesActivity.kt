@@ -192,10 +192,7 @@ class PlatformCategoriesActivity : BaseActivity() {
             val snackbar = Snackbar.make(swipeRefresh, formatted.description, Snackbar.LENGTH_LONG)
             if (formatted.isAuthError) {
                 snackbar.setAction(R.string.action_login_again) {
-                    val intent = Intent(this, LoginActivity::class.java).apply {
-                        putExtra(LoginActivity.EXTRA_RETURN_TARGET, this@PlatformCategoriesActivity::class.java.name)
-                    }
-                    startActivity(intent)
+                    com.leon.be_nobat.ui.activities.auth.LogoutHelper.logoutAndRestart(this@PlatformCategoriesActivity)
                 }
             }
             snackbar.show()

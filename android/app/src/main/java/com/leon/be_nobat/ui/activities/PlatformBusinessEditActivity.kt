@@ -208,6 +208,7 @@ class PlatformBusinessEditActivity : BaseActivity() {
             managementRepository.getBusiness(businessId).onSuccess { business ->
                 existingBusiness = business
                 cancellationEditor.setValue(business.cancellationNoticeMinutes, allowInheritance = false)
+                findViewById<TextInputEditText>(R.id.etMaxAdvanceDays)?.setText(business.maxAdvanceDays.toString())
                 etBusinessName.setText(business.name)
                 etBusinessSlug.setText(business.slug)
                 etBusinessDescription.setText(business.description)
@@ -354,6 +355,14 @@ class PlatformBusinessEditActivity : BaseActivity() {
             return
         }
 
+        val maxAdvanceRaw = findViewById<TextInputEditText>(R.id.etMaxAdvanceDays)?.text?.toString()?.trim()
+        val maxAdvanceDays = if (maxAdvanceRaw.isNullOrEmpty()) 90 else maxAdvanceRaw.toIntOrNull()
+        if (maxAdvanceDays == null || maxAdvanceDays !in 1..365) {
+            findViewById<TextInputLayout>(R.id.tilMaxAdvanceDays)?.error = getString(R.string.error_max_advance_days_range)
+            return
+        }
+        findViewById<TextInputLayout>(R.id.tilMaxAdvanceDays)?.error = null
+
         val input = ManagementBusinessInput(
             name = name,
             slug = slug,
@@ -365,6 +374,7 @@ class PlatformBusinessEditActivity : BaseActivity() {
             firstBranchAddress = branchAddress,
             firstBranchWeeklyHours = hours,
             cancellationNoticeMinutes = cancellationEditor.value,
+            maxAdvanceDays = maxAdvanceDays,
             depositPercentage = etDepositPercentage.text?.toString()?.trim()?.toDoubleOrNull()?.coerceIn(0.0, 100.0),
             depositCardNumber = etDepositCardNumber.text?.toString()?.trim()?.takeIf { it.isNotBlank() },
             depositIban = etDepositIban.text?.toString()?.trim()?.takeIf { it.isNotBlank() },

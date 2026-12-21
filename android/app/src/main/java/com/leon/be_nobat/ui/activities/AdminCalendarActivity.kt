@@ -1064,6 +1064,10 @@ class AdminCalendarActivity : BaseActivity() {
         val dialogView = layoutInflater.inflate(R.layout.dialog_admin_walk_in, null)
         val etName = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInCustomerName)
         val etPhone = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInCustomerPhone)
+        com.leon.be_nobat.helpers.PhonePasteHelper.attach(
+            dialogView.findViewById(R.id.layoutWalkInPhone),
+            etPhone,
+        )
         val etBranch = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInBranch)
         val layoutService = dialogView.findViewById<com.google.android.material.textfield.TextInputLayout>(R.id.layoutWalkInService)
         val etService = dialogView.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etWalkInService)

@@ -11,6 +11,7 @@ import com.leon.be_nobat.domain.usecase.AdminListAppointmentsUseCase
 import com.leon.be_nobat.domain.usecase.AdminSetAppointmentStatusUseCase
 import com.leon.be_nobat.helpers.JalaliDateHelper
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -172,10 +173,13 @@ class AdminCalendarViewModel(
                         businessIdFilter = effBiz?.id,
                         branchIdFilter = effBranch?.id,
                         resourceIdFilter = effRes?.id,
+                        knownBranches = branches,
+                        knownResources = resources,
                     )
                 } else {
                     null
                 }
+                ensureActive()
                 _state.value = _state.value.copy(
                     loading = false,
                     items = page.items,
@@ -193,9 +197,8 @@ class AdminCalendarViewModel(
                     error = null,
                 )
             }.onFailure { e ->
-                if (e is kotlinx.coroutines.CancellationException || e.message?.contains("cancel", ignoreCase = true) == true) {
-                    return@launch
-                }
+                ensureActive()
+                if (e is kotlinx.coroutines.CancellationException) throw e
                 _state.value = _state.value.copy(loading = false, error = e.message)
             }
         }
@@ -328,21 +331,21 @@ class AdminCalendarViewModel(
         val allSlots = computeActiveSlots(dateIso, branchIdFilter = appt.branchId, resourceIdFilter = appt.resourceId)
             ?.filter { it.isActive }?.map { it.time }
             ?: defaultHalfHourSlots()
-        val sameDayAppts = _state.value.items.filter { other ->
-            other.id != appt.id && other.status != "Cancelled" &&
-            (appt.resourceId == null || other.resourceId == appt.resourceId) &&
-            other.startsAt.startsWith(dateIso)
+        val relevantAppointments = _state.value.items.filter { other ->
+            other.id != appt.id && other.branchId == appt.branchId && other.status != "Cancelled" &&
+                (appt.resourceId == null || other.resourceId == appt.resourceId)
         }
-        if (sameDayAppts.isEmpty()) return allSlots
+        val occupiedTimes = relevantAppointments.mapNotNull { appointment ->
+            val start = JalaliDateHelper.parseIsoToCalendar(appointment.startsAt)?.timeInMillis
+            val end = JalaliDateHelper.parseIsoToCalendar(appointment.endsAt)?.timeInMillis
+            if (start != null && end != null) start to end else null
+        }
+        if (occupiedTimes.isEmpty()) return allSlots
         return allSlots.filter { slot ->
             val slotIso = JalaliDateHelper.parseTimeToIso(dateIso, slot)
-            val slotTime = JalaliDateHelper.parseIsoToCalendar(slotIso)?.timeInMillis ?: 0L
+            val slotTime = JalaliDateHelper.parseIsoToCalendar(slotIso)?.timeInMillis ?: return@filter false
             val slotEnd = slotTime + 30 * 60 * 1000L
-            sameDayAppts.none { other ->
-                val otherStart = JalaliDateHelper.parseIsoToCalendar(other.startsAt)?.timeInMillis ?: 0L
-                val otherEnd = JalaliDateHelper.parseIsoToCalendar(other.endsAt)?.timeInMillis ?: 0L
-                slotTime < otherEnd && slotEnd > otherStart
-            }
+            occupiedTimes.none { (start, end) -> slotTime < end && slotEnd > start }
         }
     }
 
@@ -450,14 +453,16 @@ class AdminCalendarViewModel(
         businessIdFilter: String? = null,
         branchIdFilter: String? = null,
         resourceIdFilter: String? = null,
+        knownBranches: List<ManagementBranch>? = null,
+        knownResources: List<ManagementResource>? = null,
     ): List<CalendarGridSlot>? {
         val repo = managementRepo ?: return null
-        val branches = repo.listBranches(pageSize = 100).getOrNull()?.items.orEmpty()
+        val branches = (knownBranches ?: repo.listBranches(pageSize = 100).getOrNull()?.items.orEmpty())
             .filter { (businessIdFilter == null || it.businessId == businessIdFilter) && (branchIdFilter == null || it.id == branchIdFilter) }
         if (branches.isEmpty()) return null
 
         val availabilities = repo.listAvailability(pageSize = 500).getOrNull()?.items.orEmpty()
-        val resources = repo.listResources(pageSize = 200).getOrNull()?.items.orEmpty()
+        val resources = knownResources ?: repo.listResources(pageSize = 200).getOrNull()?.items.orEmpty()
         val (dayOfWeekIndex, dayOfWeekName) = dayOfWeekForIso(dateIso) ?: return null
 
         val activeRanges = mutableListOf<Pair<Int, Int>>()

@@ -76,4 +76,5 @@ data class MobileSession(
     val tokenType: String = "Bearer",
     val expiresAt: String = "",
     val user: User = User(),
+    val refreshToken: String? = null,
 )

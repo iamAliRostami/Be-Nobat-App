@@ -18,6 +18,9 @@ interface BusinessRepository {
         category: String? = null,
         page: Int = 1,
         pageSize: Int = 20,
+        lat: Double? = null,
+        lng: Double? = null,
+        maxDistanceKm: Double? = null,
     ): Result<ApiPage<Business>>
 
     suspend fun getBusiness(id: String): Result<BusinessDetail>

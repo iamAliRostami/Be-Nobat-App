@@ -91,6 +91,7 @@ data class ManagementBusinessInput(
     val website: String? = null,
     val planType: String? = null,
     val planExpiresAt: String? = null,
+    val maxAdvanceDays: Int? = null,
 )
 
 @Serializable
@@ -122,6 +123,7 @@ data class ManagementBranchInput(
     val aparat: String? = null,
     val website: String? = null,
     val phone: String? = null,
+    val maxAdvanceDays: Int? = null,
 )
 
 @Serializable

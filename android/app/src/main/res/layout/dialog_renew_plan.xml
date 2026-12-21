@@ -150,6 +150,7 @@
 
             <!-- Bank Details Card -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardRenewBankDetails"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
@@ -244,6 +245,19 @@
                         tools:ignore="HardcodedText" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
+
+            <!-- Myket Store Notice (hidden on other channels) -->
+            <TextView
+                android:id="@+id/tvRenewMyketNotice"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="تمدید یا ارتقای پلن از طریق پنل وب یا پشتیبانی انجام می‌شود."
+                android:textAppearance="@style/TextAppearance.BeNobat.Body"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:textSize="12.5sp"
+                android:visibility="gone"
+                tools:ignore="HardcodedText" />
 
             <!-- Tracking Code Input -->
             <com.google.android.material.textfield.TextInputLayout
